@@ -11,7 +11,7 @@ SCRIPT = "files/mods/ai_assist/main.gd"
 MEMBERS = [
     f"files/mods/ai_assist/{name}.gd" for name in ("main", "policy", "frames", "steps", "ui")
 ]
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 
 def manifest():

@@ -14,6 +14,7 @@ class Stock:
 class TestGame:
     extends Node
     signal menu_close
+    var options
     var PLAYER = {"INVENTORY": Stock.new()}
     var STORAGEBOX = Stock.new()
     var SELLBOX = {"tradeNode": Stock.new()}
@@ -152,7 +153,8 @@ class TestItem:
 class TestUtil:
     extends Node
     var time = 20.0
-    var chineseFont1 = load("res://test.ttf")
+    var chineseFont1 = load("res://test.otf" if File.new().file_exists("res://test.otf") else "res://test.ttf")
+    var chineseFont2 = load("res://title.ttf")
 
 
 var failed = 0
@@ -183,6 +185,8 @@ func _run():
     combat.hide()
     _add(root, TestUtil.new(), "Util")
     var game = _add(root, TestGame.new(), "Game")
+    game.options = _add(game, load("res://Options.tscn").instance(), "Options")
+    game.options.hide()
     var shop = _add(main, TestShop.new(), "Shop")
     _add(root, TestGame.new(), "InputBlocker")
     _add(shop, Node.new(), "Reroll")
@@ -218,6 +222,8 @@ func _run():
     yield(self, "idle_frame")
     _check(not mod.entry.visible, "title")
     _check(mod.bpb_configure() and mod.popup.visible and mod.ask.disabled, "guide")
+    load("res://skin_probe.gd").new().verify(self, mod)
+    mod.bpb_configure()
     game.emit_signal("menu_close")
     _check(not mod.popup.visible, "menu_close")
     game.ready_for_shop = true
@@ -225,6 +231,7 @@ func _run():
     yield(self, "idle_frame")
     _check(mod.entry.visible, "shop")
     mod.entry.emit_signal("pressed")
+    _check(mod.entry.clicks == 1 and mod.credits.clicks == 0, "native click isolated")
     var state = mod._snapshot()
     _check(state.shop.size() == 1 and state.shop[0].slot == 2 and state.shop[0].reserved, "retained slots")
     _check(state.shop[0].shape == [[1,1]] and state.shop[0].buyable and state.can_reroll, "shop mask and shape")

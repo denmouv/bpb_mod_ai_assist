@@ -37,6 +37,8 @@ func _notification(what):
 
 
 func _process(_delta):
+    if not _install():
+        return
     entry.visible = not popup.visible and _available()
     if not popup.visible or from_menu:
         return
@@ -81,13 +83,11 @@ func _item(item):
             result.shape.append(line)
     return result
 
-
 func _pairs(cells):
     var pairs = []
     for cell in cells:
         pairs.append([int(cell.x), int(cell.y)])
     return pairs
-
 
 func _snapshot():
     if not _available() or steps.has_grid_items(game):
@@ -366,6 +366,8 @@ func _fail(message):
 
 
 func _close():
+    if not is_instance_valid(popup):
+        return
     dragging = false
     _stop()
     _cancel()
@@ -373,7 +375,7 @@ func _close():
 
 
 func bpb_configure():
-    if not active:
+    if not active or not _install():
         return false
     _close()
     _present(true)
@@ -391,5 +393,6 @@ func bpb_unload():
     set_process_input(false)
     game.disconnect("menu_close", self, "_close")
     _close()
-    entry.hide()
+    if is_instance_valid(entry):
+        entry.hide()
     return true

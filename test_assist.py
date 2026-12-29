@@ -14,6 +14,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 from zipfile import ZipFile
 
 from advisor import LocalServer, ask_model
+from skin_fixture import prepare
 from build import ROOT, SCRIPT, MEMBERS, build, manifest
 
 
@@ -101,6 +102,15 @@ def test_server():
                 assert abs(sum(a["probability"] for a in actions) - 1) < 1e-7
                 assert max(actions, key=lambda a: a["probability"])["type"] == expected
                 data["state"]["storage"][0]["auto"] = False
+            data["state"].update(
+                steps_left=6, storage=[{"index": i, "auto": True} for i in range(16)]
+            )
+            req = Request(url, json.dumps(data).encode(), {"Content-Type": "application/json"})
+            with http.open(req, timeout=3) as response:
+                result = json.load(response)
+            actions = result["actions"]
+            assert len(actions) == 8 and abs(sum(a["probability"] for a in actions) - 1) < 1e-7
+            assert [a["index"] for a in actions] == list(range(8))
             godot(server.server_port)
         finally:
             server.shutdown()
@@ -118,7 +128,8 @@ def godot(port):
         )
         shutil.copy(ROOT / "probe.gd", root)
         shutil.copy(ROOT / "action_probe.gd", root)
-        shutil.copy(os.getenv("BPB_TEST_FONT", "C:/Windows/Fonts/simhei.ttf"), root / "test.ttf")
+        shutil.copy(ROOT / "skin_probe.gd", root)
+        prepare(root)
         with ZipFile(build(root)) as package, ZipFile(root / "candidate.zip", "w") as runtime:
             for name in MEMBERS:
                 body = package.read(name)

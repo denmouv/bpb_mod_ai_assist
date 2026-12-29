@@ -2,7 +2,7 @@
   "schema": "bpb.modpack.v1",
   "id": "ai_assist",
   "label": "AI 辅助",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "base_game_version": "1.1.10",
   "install_order": 100,
   "conflict_policy": "merge",
@@ -12,8 +12,8 @@
       "res_path": "res://mods/ai_assist/main.gd",
       "src": "files/mods/ai_assist/main.gd",
       "kind": "add",
-      "bytes": 12888,
-      "sha256": "4b96bc6bf560a21dbf4b40d3ca5f6c715af990e701469922ecee9187d3d0ffbd"
+      "bytes": 13031,
+      "sha256": "be4c351e8326a802b2c616a4e660617b761b010dcf6954fc28d124552bcc899f"
     },
     {
       "res_path": "res://mods/ai_assist/policy.gd",
@@ -26,8 +26,8 @@
       "res_path": "res://mods/ai_assist/frames.gd",
       "src": "files/mods/ai_assist/frames.gd",
       "kind": "add",
-      "bytes": 1828,
-      "sha256": "1dd9ee4f7e81830be59f3bbf47aee3a0e4e3ad082913efe9183215e5b20e0db9"
+      "bytes": 1636,
+      "sha256": "cf1161d1d7e5a55256e5effa7e0422ebe9331ecd265701a24184dc452cfabf3b"
     },
     {
       "res_path": "res://mods/ai_assist/steps.gd",
@@ -40,8 +40,8 @@
       "res_path": "res://mods/ai_assist/ui.gd",
       "src": "files/mods/ai_assist/ui.gd",
       "kind": "add",
-      "bytes": 5962,
-      "sha256": "08e4b167c02342c980360fda4ec58ed197e82d4e29080a729136628dc90d5f70"
+      "bytes": 7826,
+      "sha256": "9913aa5b6b4621162d1b7eea58730f838d77f64352e71d993fe93035c6f29315"
     }
   ]
 }

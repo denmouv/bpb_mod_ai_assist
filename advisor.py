@@ -90,6 +90,8 @@ def demo(state, ladder):
         candidates.append({"type": "reroll", "probability": 0.06 if ladder else 0.12})
     if state["can_combat"] and (ladder or not state["choose_one"]):
         candidates.append({"type": "combat", "probability": 0.16 if ladder else 0.05})
+    if ladder:
+        candidates = sorted(candidates, key=lambda row: -row["probability"])[:8]
     total = sum(item["probability"] for item in candidates)
     for item in candidates:
         item["probability"] /= total
