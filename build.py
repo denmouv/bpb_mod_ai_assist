@@ -47,6 +47,7 @@ PUBLIC = [
     "test_assist.py",
     "skin_fixture.py",
     "assist_fixture.gd",
+    "shop_fixture.gd",
     "action_probe.gd",
     "arrange_probe.gd",
     "probe.gd",
