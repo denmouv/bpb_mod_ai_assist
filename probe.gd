@@ -93,6 +93,7 @@ func _run():
         yield(create_timer(0.05), "timeout")
         if not mod.auto_play or not mod.choices.empty():
             break
+    _check(is_instance_valid(mod.installed_notice),"verified upgrade notice")
     _check(mod.auto_play and mod.launcher.ready and not mod.launcher.waiting and not mod.choices.empty() and mod.next_step > OS.get_ticks_msec(), "mock P3 response and countdown")
     _check(mod.policy.marks(mod.current, {"phase":"layout","highlights":[]}) == null, "no fake odds")
     _check(mod.policy.marks(mod.current, {"phase":"shop","highlights":[{"type":"buy","slot":99,"probability":1}]}) == null, "invalid highlight")
@@ -239,6 +240,7 @@ func _run():
     mod.set_process(false)
     yield(actions.run(self, mod), "completed")
     load("res://recipe_probe.gd").new().run(self,mod)
+    yield(load("res://mount_probe.gd").new().run(self,mod),"completed")
     mod.set_process(true)
     mod.delay = 10.0
     _prime(mod, {"type":"combat","probability":1})

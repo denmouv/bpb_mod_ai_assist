@@ -1,4 +1,4 @@
-"""1.3.0 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
+"""1.4.0 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
 
 import io
 import json
@@ -28,7 +28,7 @@ def fake_engine(root):
         sha256=sha(PAYLOAD),
         size=len(PAYLOAD),
         name="p3-runtime.bin",
-        version="1.3.0",
+        version="1.4.0",
         manifest=sha(MANIFEST),
         native=sha(ENGINE),
         weights=DEFAULT_SHA,
@@ -56,7 +56,7 @@ def test_package(tmp_path):
     with ZipFile(original) as z, ZipFile(runtime) as r:
         assert set(z.namelist()) == {*pack.MEMBERS, pack.PAYLOAD, "mod.json", "README.md"}
         spec = json.loads(z.read("mod.json"))
-        assert spec["version"] == lock["version"] == "1.3.0"
+        assert spec["version"] == lock["version"] == "1.4.0"
         assert z.read(pack.PAYLOAD) == PAYLOAD
         assert len(r.namelist()) == len(spec["files"])
         for entry in spec["files"]:
@@ -66,6 +66,7 @@ def test_package(tmp_path):
             assert b"__BPB" not in data
         code = b"\n".join(z.read(key) for key in pack.MEMBERS)
         manual = z.read(pack.PREFIX + "interactions.gd") + z.read(pack.PREFIX + "steps.gd")
+        assert b"hoveredSocket =" not in manual and b".addToSocket(" not in manual
         for gate in (b"canBeDropped()", b"canBeSold()", b"canBeLocked()", b"item.drop()"):
             assert gate in manual
         for privileged in (b"pushItemsToStorage(", b".gainGold(", b".spendGold(", b".sellItem("):
@@ -173,6 +174,12 @@ def test_godot(tmp_path):
     assert len(resolved["special_bindings"]) == 1
     assert protected["bindings"] != resolved["bindings"]
     assert [r["gid"] for r in resolved["board"] if r["locked"]] == [3]
+    root_frame, one, two = json.loads((root / "mount-frames.json").read_bytes())
+    gems = [row["uid"] for row in root_frame["storage"]]
+    assert one["board"][1]["gems_uids"] == [gems[0], None]
+    assert two["board"][1]["gems_uids"] == gems
+    assert root_frame["board"][2]["uid"] == two["board"][2]["uid"]
+    assert [len(frame["storage"]) for frame in [root_frame, one, two]] == [2, 1, 0]
     assert worker.counts.count("install") == 2
     assert set(worker.counts) >= {
         "save",
@@ -190,7 +197,7 @@ def test_receipt_mismatch(tmp_path):
     path = fake_engine(tmp_path)
     receipt = path / "receipt.json"
     raw = receipt.read_bytes()
-    receipt.write_bytes(pack.encode(dict(json.loads(raw), version="1.2.0")))
+    receipt.write_bytes(pack.encode(dict(json.loads(raw), version="1.3.0")))
     with pytest.raises(ValueError):
         pack.build(tmp_path / "out", engine=path)
     receipt.write_bytes(raw)

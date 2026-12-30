@@ -2,6 +2,7 @@ extends "res://mods/ai_assist/ui.gd"
 const Policy = preload("res://mods/ai_assist/policy.gd")
 const Steps = preload("res://mods/ai_assist/steps.gd")
 var steps = Steps.new()
+var mounts = preload("res://mods/ai_assist/mount.gd").new()
 var recipes = preload("res://mods/ai_assist/recipes.gd").new()
 onready var crafting = get_node("/root/CraftingManager")
 var signature = ""
@@ -122,19 +123,25 @@ func _snapshot():
         row.tradable = sellable and sought
         row.can_sell = sellable and not sought
         row.sell_price = item.getSellPrice()
+        row.mounts = []
         row.gems = []
         row.gems_ids = []
         row.gems_uids = []
         row.can_socket = reachable and row.gem
         row.can_unsocket = false
         for slot in item.sockets:
+            if not is_instance_valid(slot) or slot.getItem()!=item:
+                return {}
             var gem = slot.getGem()
             if gem == null:
                 row.gems_ids.append(null)
                 row.gems_uids.append(null)
                 row.can_socket = row.can_socket or (reachable and slot.isAvailable())
             else:
-                if not is_instance_valid(gem) or seen.has(gem):
+                if (not is_instance_valid(gem) or seen.has(gem) or not gem.isGem() or gem.socket!=slot
+                    or slot.getItem()!=item or gem.getItem()!=item):
+                    return {}
+                if not slot.isAvailable():
                     return {}
                 seen[gem] = true
                 row.gems_ids.append(gem.getIndex())
@@ -142,6 +149,9 @@ func _snapshot():
                 row.gems.append(gem.getName())
                 needs_store = true
                 var removable = slot.isAvailable() and _reachable(gem)
+                if item.placed:
+                    row.mounts.append({"uid":str(gem.get_instance_id()),"gid":gem.getIndex(),
+                        "slot":row.gems_ids.size()-1,"locked":gem.isLocked(),"can_lock":removable})
                 row.can_unsocket = row.can_unsocket or removable
                 can_clear = can_clear and removable
                 capture_pending = capture_pending or not removable

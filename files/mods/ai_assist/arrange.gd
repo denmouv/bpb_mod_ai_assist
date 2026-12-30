@@ -59,6 +59,9 @@ func _root_map(state):
         var stable = row.duplicate(true)
         for key in ["index", "x", "y", "rot", "cells", "neighbors", "recipe_products", "special_zone", "can_store", "can_place", "can_lock", "can_socket", "can_unsocket", "can_sell", "tradable"]:
             stable.erase(key)
+        for gem in stable.get("mounts",[]):
+            for key in ["neighbors","recipe_products","can_lock"]:
+                gem.erase(key)
         found[row.uid] = JSON.print(stable, "", true)
     return found
 

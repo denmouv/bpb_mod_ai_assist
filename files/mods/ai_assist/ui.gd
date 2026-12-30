@@ -18,6 +18,7 @@ var frames
 var run
 var less_button
 var more_button
+var installed_notice
 var wait_text
 var delay = 1.0
 
@@ -148,3 +149,23 @@ func _strip_event(event):
 func _position_strip():
     var bounds = get_viewport().get_visible_rect().size - popup.rect_size
     popup.rect_position = Vector2(min(18, max(0, bounds.x)), min(28, max(0, bounds.y)))
+
+
+func show_installed(message):
+    if is_instance_valid(installed_notice):
+        installed_notice.queue_free()
+    installed_notice = Label.new()
+    installed_notice.text = message
+    installed_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    installed_notice.align = Label.ALIGN_CENTER
+    installed_notice.valign = Label.VALIGN_CENTER
+    installed_notice.add_font_override("font",_font(21))
+    installed_notice.add_color_override("font_color",Color.white)
+    var box = StyleBoxFlat.new()
+    box.bg_color = Color(0.12,0.08,0.04,0.94)
+    box.set_corner_radius_all(7)
+    installed_notice.add_stylebox_override("normal",box)
+    popup.get_parent().add_child(installed_notice)
+    installed_notice.rect_size = Vector2(560,48)
+    installed_notice.rect_position = Vector2(max(0,(get_viewport().get_visible_rect().size.x-560)/2),96)
+    get_tree().create_timer(4.5).connect("timeout",installed_notice,"queue_free")

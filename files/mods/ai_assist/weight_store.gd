@@ -2,6 +2,7 @@ extends Node
 signal changed(message)
 signal progress(title, value, total)
 const Download = preload("res://mods/ai_assist/weight_download.gd")
+const UPGRADED = "旧组件已替换，新版已生效。个人权重已保留。"
 const SIZE = 455612
 const RELIC_SHA = "86ec9cda4a4a71d4898994084ea04458597dd5f87a86c2632c1e1753413a45ad"
 const LIBRARY = "user://bpb_ai_weights"
@@ -311,7 +312,8 @@ func _process(_delta):
         prepared = selected_valid()
         if prepared and file.file_exists(REMOVED):
             Directory.new().remove(REMOVED)
-        finish("模型已就绪。" if prepared else "准备失败，请检查权重或重试。")
+        var ready = UPGRADED if doc.message==UPGRADED else "模型已就绪。"
+        finish(ready if prepared else "准备失败，请检查权重或重试。")
     elif action == "remove":
         if installed:
             finish("组件仍在使用，请重启游戏再清理。")
@@ -366,6 +368,8 @@ func finish(message):
             return
     elif hexadecimal(token, 32):
         discard_receipt()
+    if message.begins_with(UPGRADED) and message!=UPGRADED:
+        message = "组件已就绪，但暂存文件未能清理。"
     migrating = false
     pending_name = ""
     last_message = message

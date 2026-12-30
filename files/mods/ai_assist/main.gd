@@ -58,17 +58,10 @@ func _process(_delta):
         recipes.tick(self,now)
         return
     if not sequence.queue.empty():
-        var result = sequence.tick(self,now)
-        if result == "error":
-            _fail(sequence.error)
-        elif result == "done":
-            if sequence.rollback:
-                var old = sequence.before
-                _close()
-                arrangement = {"before": old, "mode":"rollback", "earliest":now+100, "deadline":now+4000}
-                _sync_strip()
-            else:
-                settle = now+550
+        sequence.process(self,now)
+        return
+    if mounts.pending!=null:
+        mounts.tick(self,now)
         return
     if arrangement != null:
         _verify_arrangement(now)
@@ -165,10 +158,11 @@ func _schedule():
 
 
 func _ready_to_fight():
-    return recipes.verified(self,current)
+    return mounts.pending==null and recipes.verified(self,current) and mounts.complete(current)
 
 
 func _stop():
+    mounts.pending = null
     recipes.clear()
     sequence.cancel(game)
     if auto_play and manual_layer >= 0 and game.inventoryEditMode != manual_layer:
@@ -220,6 +214,9 @@ func _execute():
             cycle.enter(self)
             return
         settle = OS.get_ticks_msec() + (800 if choice.type == "reroll" else 100)
+        return
+    if phase == "mount" and not mounts.begin(self,choice):
+        _fail("当前宝石或孔位已变化，未镶嵌。")
         return
     if not sequence.begin(self,choice):
         _fail("操作目标已改变，请重新检查。")
@@ -324,7 +321,7 @@ func _request():
         return
     if not auto_play or not _read():
         return
-    if layout_round != -1 and not _ready_to_fight():
+    if layout_round != -1 and not recipes.verified(self,current):
         _fail("战前盘面或配方复核失败。")
         return
     counter += 1

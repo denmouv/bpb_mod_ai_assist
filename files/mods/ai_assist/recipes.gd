@@ -72,6 +72,21 @@ func _retained(bindings,fixed):
     return JSON.print(result,"",true)
 
 
+func _metadata(item,row,field):
+    var neighbors = item.getItemsInside() if item.isBag() else item.getNeighborItemsAndGems()+item.getTouchedBags()
+    row.neighbors = []
+    for other in neighbors:
+        if not field.has(other) or other==item or field[other] in row.neighbors:
+            return false
+        row.neighbors.append(field[other])
+    if row.gid in SPECIAL:
+        row.special_zone = _zone(item,field)
+    row.recipe_products = []
+    for recipe in item.descriptor.recipes:
+        row.recipe_products.append(recipe.fusedItem.getIndex())
+    return true
+
+
 func capture(manager,state,owned):
     if not settled(manager):
         return false
@@ -84,17 +99,12 @@ func capture(manager,state,owned):
     for row in state.board:
         var item = owned[row.index]
         # 保留原顺序和被占用的候选，不能用 getCraftableNeighbors 过滤掉抢料者。
-        var neighbors = item.getItemsInside() if item.isBag() else item.getNeighborItemsAndGems()+item.getTouchedBags()
-        row.neighbors = []
-        for other in neighbors:
-            if not field.has(other):
+        if not _metadata(item,row,field):
+            return false
+        for mount in row.mounts:
+            var gem = item.sockets[mount.slot].getGem()
+            if field.get(gem)!=mount.uid or not _metadata(gem,mount,field):
                 return false
-            row.neighbors.append(field[other])
-        if row.gid in SPECIAL:
-            row.special_zone = _zone(item,field)
-        row.recipe_products = []
-        for recipe in item.descriptor.recipes:
-            row.recipe_products.append(recipe.fusedItem.getIndex())
     state.bindings = []
     state.special_bindings = []
     var taken = {}
@@ -134,6 +144,9 @@ func capture(manager,state,owned):
     for row in state.board:
         if fixed == null or fixed.has(row.uid):
             row.can_lock = false
+        for gem in row.mounts:
+            if fixed==null or fixed.has(gem.uid):
+                gem.can_lock = false
     return settled(manager)
 
 
@@ -141,6 +154,8 @@ func topology(state):
     var rows = []
     for item in state.board:
         rows.append([item.uid,item.neighbors,item.recipe_products,item.get("special_zone")])
+        for gem in item.mounts:
+            rows.append([item.uid,gem.slot,gem.uid,gem.gid,gem.neighbors,gem.recipe_products])
     return JSON.print([rows,state.special_bindings],"",true)
 
 
@@ -148,12 +163,16 @@ func stamp(state):
     var locks = []
     for row in state.board:
         locks.append(row.locked)
+        for gem in row.mounts:
+            locks.append(gem.locked)
     return JSON.print([topology(state),locks,state.bindings],"",true)
 
 
 # 摆放及每次改锁后至少两帧重新观察同一盘面。异步队列未清空不计入稳定帧。
 func stable(host,record,state,now):
-    if state.empty() or host.capture_pending or not settled(host.crafting):
+    # 拖放后半秒内刷新绳的合法性还会变化。等原版冷却结束，避免把它误判为换盘。
+    if (state.empty() or host.capture_pending or not settled(host.crafting)
+        or host.util.time <= host.game.lastItemDropTime+0.5):
         record.erase("sample")
         return false
     var sample = JSON.print([state.board,state.storage,state.bindings,state.special_bindings],"",true)
@@ -173,14 +192,20 @@ func verified(host,state):
 
 func _valid_expected(host,action,bindings):
     var state = host.current
-    if typeof(bindings) != TYPE_ARRAY or bindings.size() > state.board.size():
+    if typeof(bindings) != TYPE_ARRAY or bindings.size() > 96:
         return false
     var roots = {}
     var used = {}
-    for row in state.board:
-        roots[row.uid] = row
-        if (action.locked if row.uid == action.uid else row.locked):
-            used[row.uid] = true
+    var nodes = {}
+    for root in state.board:
+        var owner = host._node(root)
+        if not is_instance_valid(owner):
+            return false
+        for row in [root]+root.mounts:
+            roots[row.uid] = row
+            nodes[row.uid] = owner.sockets[row.slot].getGem() if row.has("slot") else owner
+            if (action.locked if row.uid == action.uid else row.locked):
+                used[row.uid] = true
     var previous = ""
     for binding in bindings:
         if typeof(binding) != TYPE_DICTIONARY or binding.size() != 5 or typeof(binding.get("base")) != TYPE_STRING:
@@ -196,7 +221,7 @@ func _valid_expected(host,action,bindings):
         var index = int(binding.recipe)
         if not host.policy._int_in(binding.get("product"),519) or binding.product != root.recipe_products[index]:
             return false
-        var item = host._node(root)
+        var item = nodes[uid]
         if not is_instance_valid(item) or str(item.get_instance_id()) != uid:
             return false
         var recipe = item.descriptor.recipes[index]
@@ -214,7 +239,7 @@ func _valid_expected(host,action,bindings):
 
 func approve(host,action,decision):
     expected = null
-    if not verified(host,host.current):
+    if not verified(host,host.current) or not host.mounts.complete(host.current) or host.mounts.pending!=null:
         return false
     var bindings = decision.get("expected_bindings")
     var extra = decision.get("expected_special_bindings",[])
@@ -226,7 +251,7 @@ func approve(host,action,decision):
     if decision.phase == "combat":
         return (action.type == "combat" and typeof(bindings) == TYPE_ARRAY
             and JSON.print(bindings,"",true) == JSON.print(host.current.bindings,"",true))
-    if (decision.get("recipe_unresolved",false) or action.type != "lock" or action.size() != 5 or host.current.round >= 18
+    if (decision.get("recipe_unresolved",false) or action.type != "lock" or not action.size() in [5,6] or host.current.round >= 18
         or not _valid_expected(host,action,bindings)):
         return false
     var fixed = _protected(host.current)
@@ -246,9 +271,19 @@ func approve(host,action,decision):
 
 func apply(host,action):
     var game = host.game
-    var item = host._node(action)
+    var owner = host._node(action)
+    if not is_instance_valid(owner) or not owner.placed:
+        return false
+    var item = owner
+    if action.has("socket"):
+        if not host.policy._int_in(action.socket,owner.sockets.size()):
+            return false
+        var slot = owner.sockets[int(action.socket)]
+        item = slot.getGem()
+        if not is_instance_valid(item) or item.socket!=slot or item.getItem()!=owner or not slot.isAvailable():
+            return false
     if (expected == null or not is_instance_valid(item) or str(item.get_instance_id()) != action.uid
-        or not item.placed or item.isLocked() == action.locked or not verified(host,host.current)):
+        or item.isLocked() == action.locked or not verified(host,host.current)):
         return false
     # 只在整盘承托验证通过后切层，确保切回普通层不会收走悬空件。
     if not host.steps.change_layer(host,host.steps.layer(item)):
@@ -264,10 +299,11 @@ func apply(host,action):
         return false
     var updated = host.layout_assets.before.duplicate(true)
     var count = 0
-    for row in updated.board+updated.storage:
-        if row.uid == action.uid and row.locked != action.locked:
-            row.locked = action.locked
-            count += 1
+    for root in updated.board+updated.storage:
+        for row in [root]+root.mounts:
+            if row.uid == action.uid and row.locked != action.locked:
+                row.locked = action.locked
+                count += 1
     if count != 1:
         return false
     var now = OS.get_ticks_msec()
@@ -292,6 +328,7 @@ func tick(host,now):
         or not host.arranger.verified(host.policy,pending.before,proof.plan,after)):
         host._fail("合成锁或配方材料与预期不符，已停止自动。")
         return
+    proof.locking = true
     proof.before = pending.before
     proof.stamp = stamp(after)
     pending = null

@@ -1,10 +1,10 @@
 {
   "schema": "bpb.mod.v1",
   "id": "ai_assist",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "name": "AI 辅助",
   "author": "denmouv",
-  "description": "自动购物、整理背包、开战并跳过结算。战前会用合成锁调整争用材料的配方。在商店点「自动」开始，点「停止」接管。",
+  "description": "在商店点「自动」，AI 会购物、整理背包、镶嵌宝石、调整合成配方并开战。点「停止」即可接管。",
   "base_game_version": "1.1.10",
   "license": "LicenseRef-Author",
   "permissions": [
@@ -13,10 +13,10 @@
     "process"
   ],
   "hot_reload": false,
-  "sha256": "15da67cdd76859aa8f164fa17bbb1c5ee43ad6569ae95d0a71d6d90e7562d821",
+  "sha256": "6511134d1e81288a63ef7dbafa85bac803cd92e2a47a7fc04f600c77a5ea9d00",
   "runtime": {
-    "bytes": 11038208,
-    "sha256": "6ba2ff793c7746ac76b9f6b45c41352a1885781a28cb5bbf00b14274095b357b",
+    "bytes": 11055616,
+    "sha256": "361e3845271dd038e2837da96236d731e84190378bc8bdf4cf73d762830ee9dd",
     "bundled": true
   }
 }

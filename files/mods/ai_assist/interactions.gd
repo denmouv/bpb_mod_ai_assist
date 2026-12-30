@@ -82,6 +82,10 @@ func _allowed(host,step):
             return false
         if step.kind == "unsocket":
             return slot.getGem() == item
+        if step.action.has("uid"):
+            if (str(item.get_instance_id())!=step.action.uid or str(owner.get_instance_id())!=step.action.host_uid
+                or not owner.placed or not owner in field or not item in stock or item.socket!=null):
+                return false
         return slot.isEmpty() and owner != item and item in field+stock
     if step.kind == "buy":
         var offer = host.shop.slots[int(step.action.slot)]
@@ -167,15 +171,15 @@ func _drop(host,step):
         item.global_position = slot.global_position
         expected = host.steps.SOCKETED
     else:
-        item.global_position = game.STORAGEBOX.center
+        item.global_position = step.get("aim_point",game.STORAGEBOX.center)
     if step.kind == "buy" and not _allowed(host,step):
         return false
     # 原版 SellBox._process 用矩形命中鼠标。以模拟指针的实际落点命中同一矩形。
     var over_sell = box.rect.has_point(item.global_position)
     if selling != over_sell or (step.kind != "socket" and game.STORAGEBOX.isHovered() != (expected == host.steps.STORED)):
         return false
-    if item.isGem():
-        item.hoveredSocket = step.slot if step.kind == "socket" else null
+    if item.isGem() and item.hoveredSocket != (step.slot if step.kind == "socket" else null):
+        return false
     var old_hover = box.hovered
     box.hovered = over_sell
     var result = item.drop()
@@ -224,6 +228,10 @@ func _advance(host,step):
             return "error"
         if not hand.canBeDropped():
             return "wait"
+        if hand.isGem():
+            var aimed = _aim_gem(host,step)
+            if aimed != "ok":
+                return aimed
         return "ok" if _drop(host,step) else "error"
     if game.draggedItem != null:
         return "error"
@@ -283,3 +291,67 @@ func tick(host,now):
         error = "全收后的实物、锁定、宝石或编辑层不符。"
         return "error"
     return "done"
+
+
+func process(host,now):
+    var result = tick(host,now)
+    if result == "error":
+        host._fail(error)
+    elif result == "done":
+        if rollback:
+            var old = before
+            host._close()
+            host.arrangement = {"before":old,"mode":"rollback","earliest":now+100,"deadline":now+4000}
+            host._sync_strip()
+        else:
+            host.settle = now+550
+
+
+# 玩家手中物品会跟随鼠标。在物理帧开始时保持拖拽目标，等待重叠区域刷新。
+func _hold(game,item,point):
+    if is_instance_valid(item) and is_instance_valid(game) and hand==item and game.draggedItem==item:
+        item.global_position = point
+
+
+func _aim_gem(host,step):
+    var game = host.game
+    var desired = null
+    var point = game.STORAGEBOX.center
+    if step.kind == "socket":
+        desired = step.slot
+        if not is_instance_valid(desired) or not desired.isEmpty() or not desired.isAvailable():
+            return "error"
+        var owner = desired.getItem()
+        if not is_instance_valid(owner) or owner.fusing or not owner.is_visible_in_tree():
+            return "error"
+        if (not host.policy._int_in(step.action.socket,owner.sockets.size())
+            or owner.sockets[int(step.action.socket)]!=desired):
+            return "error"
+        if step.action.has("uid") and (not owner.placed or str(owner.get_instance_id())!=step.action.host_uid
+            or str(hand.get_instance_id())!=step.action.uid or not owner in game.PLAYER.INVENTORY.getItems()):
+            return "error"
+        point = desired.global_position
+    elif step.kind in ["sell","trade"]:
+        point = game.SELLBOX.box.global_position
+    else:
+        # 堆叠的仓库装备也可能有孔。若目标为空仓区域，避开孔位后再落下。
+        var positions = [Vector2.ZERO,Vector2(0,-150),Vector2(0,50),Vector2(90,-90),Vector2(-90,-90)]
+        var offset = int(step.get("misses",0)/4)%positions.size()
+        if offset>0 and game.STORAGEBOX.getStorageRect().has_point(point+positions[offset]):
+            point += positions[offset]
+        step.aim_point = point
+    hand.global_position = point
+    var tree = Engine.get_main_loop()
+    if not tree.is_connected("physics_frame",self,"_hold"):
+        tree.connect("physics_frame",self,"_hold",[game,hand,point],CONNECT_ONESHOT)
+    var frame = Engine.get_physics_frames()
+    if not step.has("aim_frame"):
+        step.aim_frame = frame
+    if frame<=step.aim_frame:
+        return "wait"
+    # 由原版 Gem 自行在真实重叠区内选择最近可用孔，不赋值给 hoveredSocket。
+    hand._process(1.0/60.0)
+    if hand.hoveredSocket != desired:
+        step.misses = step.get("misses",0)+1
+        return "wait"
+    return "ok"

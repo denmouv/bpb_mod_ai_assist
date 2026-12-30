@@ -17,7 +17,7 @@ if path := os.environ.get("BPB_ASSIST_G432"):
     ):
         raise ValueError("G432 截图夹具摘要不符")
 ENGINE = b"p3 fixture"
-MANIFEST = b'{"version":"1.3.0","fake":true}'
+MANIFEST = b'{"version":"1.4.0","fake":true}'
 PAYLOAD = b"mock-package" * 128000
 
 
@@ -78,12 +78,16 @@ class Worker:
         op = flags.get("--action", "serve")
         self.counts.append(op)
         ok = True
+        message = "ok"
         receipt = inbox / f"{token}.json"
         if op in ("install", "remove"):
             assert path == inbox / f"runtime-{token}.exe" and path.read_bytes() == PAYLOAD
             assert args == ["--game", self.game.as_posix(), "--request", token, "--action", op]
             receipt = inbox / f"runtime-{token}.json"
             if op == "install":
+                old = self.core / "release.json"
+                if old.exists() and old.read_bytes() == b"1.3.0":
+                    message = "旧组件已替换，新版已生效。个人权重已保留。"
                 self.core.mkdir(exist_ok=True, parents=True)
                 (self.core / "p3.exe").write_bytes(ENGINE)
                 (self.core / "release.json").write_bytes(MANIFEST)
@@ -133,7 +137,7 @@ class Worker:
                 target.unlink()
             else:
                 raise ValueError(op)
-        save(receipt, dict(ok=ok, message="ok" if ok else "invalid model"))
+        save(receipt, dict(ok=ok, message=message if ok else "invalid model"))
 
     def decide(self, folder, identity):
         request = folder / "request.json"

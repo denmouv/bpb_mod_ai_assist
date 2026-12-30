@@ -50,7 +50,7 @@ func run(test,mod):
     bag.placed = true
     item.locked = true
     item.sockets[0].gem = gem
-    gem.attached = item.sockets[0]
+    gem.socket = item.sockets[0]
     game.setInventoryEditMode(1)
     var price = offer.price
     offer.price = 0

@@ -106,15 +106,26 @@ func _legal(state, action):
         "lock":
             if action.size() == 3:
                 return row.can_lock
+            if action.has("socket"):
+                if not row.has("cells") or not _int_in(action.socket,row.gems_uids.size()) or action.size()!=6:
+                    return false
+                for gem in row.mounts:
+                    if gem.slot==action.socket and gem.uid==action.get("uid"):
+                        return (gem.can_lock and typeof(action.get("locked"))==TYPE_BOOL
+                            and gem.locked!=action.locked and p==1)
+                return false
             return (action.size()==5 and row.can_lock and row.has("cells") and row.uid==action.get("uid")
                 and typeof(action.get("locked"))==TYPE_BOOL and row.locked!=action.locked and p==1)
         "sell", "trade":
             return (action.size() == 3 and not row.locked and (not row.has("cells") or row.can_store)
                 and (row.tradable and state.trade_active if kind == "trade" else row.can_sell and not row.tradable))
         "socket":
-            if action.size() != 5 or not row.gem or not row.can_socket or not _int_in(action.get("host"), state.storage.size() + state.board.size()) or action.host == action.index:
+            if not action.size() in [5,7] or not row.gem or not row.can_socket or not _int_in(action.get("host"), state.storage.size() + state.board.size()) or action.host == action.index:
                 return false
             var receiver = (state.board + state.storage)[int(action.host)]
+            if action.size()==7 and (row.has("cells") or not receiver.has("cells")
+                or receiver.uid!=action.get("host_uid") or row.uid!=action.get("uid") or p!=1):
+                return false
             return receiver.can_socket and _int_in(action.get("socket"), receiver.gems_ids.size()) and receiver.gems_ids[int(action.socket)] == null
         "unsocket":
             return action.size() == 4 and row.can_unsocket and _int_in(action.get("socket"), row.gems_ids.size()) and row.gems_ids[int(action.socket)] != null
@@ -238,7 +249,7 @@ func visible_choices(state, actions):
 
 
 func marks(state, decision, require_score = true):
-    if not decision.get("phase") in ["entry", "shop", "layout", "recipe", "combat"]:
+    if not decision.get("phase") in ["entry", "shop", "layout", "mount", "recipe", "combat"]:
         return null
     if require_score and decision.phase in ["layout", "combat"] and score_line(decision).empty():
         return null
@@ -279,7 +290,14 @@ func review(host,actions,decision):
     if (phase == "layout") != (visible.size()==1 and choice.type=="arrange") or (phase=="layout" and decision.get("confidence")!=null):
         host._fail("整盘摆放协议不符。")
         return
-    if (phase in ["combat","recipe"]):
+    if phase == "mount":
+        if actions.size()!=1 or not host.mounts.approve(host,choice):
+            host._fail("镶嵌目标与当前仓库或孔位不符，已停止自动。")
+            return
+    elif choice.type=="socket":
+        host._fail("镶嵌时机不符，已停止自动。")
+        return
+    elif phase in ["combat","recipe"]:
         if actions.size()!=1 or not host.recipes.approve(host,choice,decision):
             host._fail("尚未核验本轮配方或整盘结果，未开战。")
             return
@@ -294,6 +312,8 @@ func review(host,actions,decision):
     host.phase = phase
     host.frames.highlight(host,highlights,choice)
     host.run.hint_tooltip = score_line(decision) if phase in ["layout","combat"] else ""
+    if phase == "mount":
+        host.run.hint_tooltip = "准备镶嵌宝石"
     if phase == "recipe":
         host.run.hint_tooltip = "准备锁定合成材料" if choice.locked else "准备解锁合成材料"
     if phase == "combat" and decision.get("recipe_unresolved",false):

@@ -146,6 +146,8 @@ func line(y):
 
 
 func refresh(message):
+    if message==store.UPGRADED and not modal.visible and store.prepared and store.selected_valid():
+        host.show_installed(message)
     if is_instance_valid(content):
         sheet.remove_child(content)
         content.queue_free()

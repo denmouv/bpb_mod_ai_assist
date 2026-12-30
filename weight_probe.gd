@@ -24,7 +24,7 @@ func run(test, mod):
     var panel = mod.weight_panel
     var store = panel.store
     var original = mod.launcher.DEFAULT_SHA
-    test._check(store.installed and store.prepared and not store.busy, "reuse verified 1.3.0 components")
+    test._check(store.installed and store.prepared and not store.busy, "reuse verified 1.4.0 components")
     test._check(panel.modal.visible and store.current == original and urls.empty(), "only explicit refresh goes online")
     var row = {"bot_id":1, "name":"霜火", "version":"2026.12.30", "url":SOURCE, "bytes":455612, "sha256":sha}
     var doc = {"schema":"bpb.weights.v1","weights":[row]}
@@ -171,6 +171,7 @@ func run(test, mod):
     test._check(store.busy and not mod.bpb_can_unload(), "active deployment protected")
     yield(await_done(test,store),"completed")
     test._check(store.installed and store.prepared and store.current == original, "retry succeeds from settings")
+    test._check(not "旧组件" in panel.status.text, "no replacement notice on clean install")
     dir.open(store.INBOX)
     dir.list_dir_begin(true,true)
     test._check(dir.get_next().empty(), "no temporary executables or receipts")
@@ -189,7 +190,7 @@ func seed_profile():
     var core = OS.get_executable_path().get_base_dir().plus_file("bpb_ai/core")
     Directory.new().make_dir_recursive(core)
     file.open(core.plus_file("release.json"),File.WRITE)
-    file.store_string("1.2.0")
+    file.store_string("1.3.0")
     file.close()
 
 

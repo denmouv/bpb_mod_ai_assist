@@ -1,4 +1,4 @@
-"""构建 AI 辅助 1.3.0。复现发行包仅需公开源码和相同版本已核验的 ZIP。"""
+"""构建 AI 辅助 1.4.0。复现发行包仅需公开源码和相同版本已核验的 ZIP。"""
 
 import argparse
 import hashlib
@@ -9,8 +9,8 @@ import re
 from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "1.3.0"
-COMPONENT_VERSION = "1.3.0"
+VERSION = "1.4.0"
+COMPONENT_VERSION = "1.4.0"
 ID = "ai_assist"
 BASE = f"{ID}-{VERSION}"
 LIMIT = 16 << 20
@@ -29,6 +29,7 @@ MEMBERS = [
         "steps",
         "interactions",
         "recipes",
+        "mount",
         "ui",
         "board",
         "cycle",
@@ -51,6 +52,8 @@ PUBLIC = [
     "shop_fixture.gd",
     "action_probe.gd",
     "recipe_probe.gd",
+    "mount_probe.gd",
+    "socket_fixture.gd",
     "arrange_probe.gd",
     "probe.gd",
     "skin_probe.gd",
