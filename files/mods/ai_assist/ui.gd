@@ -1,16 +1,11 @@
 extends Node
-# 默认离线、只提示。仅在玩家打开面板的当前商店读取自己的盘面。
+# Local P3 strip. Its visibility never grants permission to execute a game action.
 const Frames = preload("res://mods/ai_assist/frames.gd")
 const CFG = "user://ai_assist.cfg"
-const STALE = "盘面已变化。请放下物品，再重新分析。"
-const GUIDE = "在商店点左上角「AI 辅助」，默认仅提示。概率超过 5% 的选项会标白框，越亮越粗表示策略越倾向于它。点击或按键可接管。"
-const PRIVACY = "仅「本机 AI」把盘面发往 127.0.0.1:8765。先确认本机服务可信。接云端模型会转发盘面并可能收费。"
-var sheet
+const STALE = "盘面已变化，请重试。"
 var credits
 var heading
-var close_button
 var paper
-var title
 var fonts = {}
 onready var game = get_node("/root/Game")
 onready var shop = get_node("/root/Main/Shop")
@@ -18,20 +13,14 @@ onready var combat = get_node("/root/Main/Combat")
 onready var util = get_node("/root/Util")
 onready var blocker = get_node("/root/InputBlocker")
 var active = true
-var entry
 var popup
-var status
-var note
-var offline
-var ask
 var frames
 var run
-var single
+var less_button
+var more_button
 var wait_text
-var flashing
-var dragging = false
-var drag_offset
-var delay = 3.0
+var delay = 1.0
+
 
 func _ready():
     pause_mode = Node.PAUSE_MODE_PROCESS
@@ -40,11 +29,11 @@ func _ready():
 
 
 func _install():
-    if is_instance_valid(entry):
+    if is_instance_valid(popup):
         return true
     if not is_instance_valid(game.options):
         return false
-    sheet = game.options.get_node("Sheet")
+    var sheet = game.options.get_node("Sheet")
     credits = sheet.get_node("CreditsButton")
     heading = sheet.get_node("Header")
     var layer = CanvasLayer.new()
@@ -54,42 +43,36 @@ func _install():
     frames.font = _font(21)
     frames.ink = credits.get_color("font_color")
     layer.add_child(frames)
-    entry = _button(layer, "AI 辅助", 30, 36, 153, "_open", 27)
-    entry.hide()
     popup = Control.new()
     layer.add_child(popup)
-    popup.rect_size = Vector2(630, 774)
+    popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    popup.rect_size = Vector2(286, 56)
     popup.hide()
-    popup.connect("gui_input", self, "_drag")
-    _paper()
-    title = _label("AI 辅助", 73, 42, 484, 60, 39, true, true)
-    _divider(109)
-    status = _label("", 60, 125, 510, 35, 23, true)
-    var scroll = ScrollContainer.new()
-    popup.add_child(scroll)
-    scroll.rect_position = Vector2(64, 173)
-    scroll.rect_size = Vector2(505, 198)
-    scroll.scroll_horizontal_enabled = false
-    scroll.theme = load("res://Interface/ScrollbarTheme.tres")
-    note = _label("", 0, 0, 464, 192, 23, false, false, scroll)
-    note.rect_min_size.x = 464
-    _divider(385)
-    offline = _button(popup, "离线规则", 60, 397, 240, "_offline")
-    ask = _button(popup, "本机 AI", 323, 397, 245, "_ask")
-    single = _button(popup, "确认首选", 60, 450, 240, "_confirm")
-    run = _button(popup, "本轮自动 · 可花金", 323, 450, 245, "_start")
-    _divider(507)
-    _button(popup, "-", 60, 519, 48, "_less", 32)
-    wait_text = _label("", 108, 523, 162, 41, 23, true)
-    _button(popup, "+", 270, 519, 48, "_more", 32)
-    flashing = _button(popup, "", 323, 519, 245, "_toggle")
-    _label("自动仅本轮，花金无需再问。卖出、开战单独确认。点击或按键接管，按住标题可拖动。", 64, 584, 502, 64, 19)
-    _label(PRIVACY, 64, 646, 502, 84, 18)
-    popup.move_child(close_button, popup.get_child_count() - 1)
+    var native = load("res://Interface/PopupMessage.tscn").instance()
+    paper = native.get_node("Label/Sheet").duplicate(0)
+    popup.add_child(paper)
+    paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    paper.set_anchors_and_margins_preset(Control.PRESET_WIDE)
+    # 原版上下九切边合计 96 像素，保留纹理和切边，仅把纸张缩到单行高度。
+    paper.rect_pivot_offset = Vector2.ZERO
+    paper.rect_scale.y = popup.rect_size.y / max(popup.rect_size.y, paper.get_combined_minimum_size().y)
+    native.free()
+    run = _button("自动", 8, 4, 98, "_toggle_auto", 24)
+    less_button = _button("-", 108, 4, 39, "_less", 26)
+    wait_text = Label.new()
+    popup.add_child(wait_text)
+    wait_text.rect_position = Vector2(147, 4)
+    wait_text.rect_size = Vector2(88, 47)
+    wait_text.align = Label.ALIGN_CENTER
+    wait_text.valign = Label.VALIGN_CENTER
+    wait_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    wait_text.add_font_override("font", _font(21))
+    wait_text.add_color_override("font_color", credits.get_color("font_color"))
+    more_button = _button("+", 236, 4, 42, "_more", 26)
     var config = ConfigFile.new()
     if File.new().file_exists(CFG):
         if config.load(CFG) == OK:
-            delay = clamp(float(config.get_value("ui", "delay", 3.0)), 0.5, 10.0)
+            delay = clamp(float(config.get_value("ui", "delay", 1.0)), 0.1, 10.0)
             frames.pulse = bool(config.get_value("ui", "pulse", true))
         else:
             push_warning("AI 辅助配置读取失败，使用默认值")
@@ -98,93 +81,42 @@ func _install():
 
 
 func _settings(save = true):
-    wait_text.text = "等待 %.1f 秒" % delay
-    flashing.text = "白框呼吸" if frames.pulse else "白框常亮"
+    wait_text.text = "%.1f 秒" % delay
     if save:
         var config = ConfigFile.new()
         config.set_value("ui", "delay", delay)
+        # Preserve the existing outline appearance; no extra player control.
         config.set_value("ui", "pulse", frames.pulse)
         if config.save(CFG) != OK:
-            status.text = "设置保存失败，本次仍有效"
+            push_warning("AI 辅助设置保存失败，本次仍有效")
 
 
 func _less():
-    delay = max(0.5, delay - 0.5)
+    delay = max(0.1, delay - (0.1 if delay <= 0.5 else 0.5))
     _settings()
 
 
 func _more():
-    delay = min(10.0, delay + 0.5)
+    delay = min(10.0, delay + (0.1 if delay < 0.5 else 0.5))
     _settings()
 
 
-func _toggle():
-    frames.pulse = not frames.pulse
-    _settings()
-
-
-func _paper():
-    # 从提示窗取九宫格和关闭按钮。提示窗本身不入树，避免启动其计时器。
-    var native = load("res://Interface/PopupMessage.tscn").instance()
-    paper = native.get_node("Label/Sheet").duplicate(0)
-    popup.add_child(paper)
-    paper.show_behind_parent = false
-    paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    paper.set_anchors_and_margins_preset(Control.PRESET_WIDE)
-    close_button = native.get_node("CloseButton").duplicate(Node.DUPLICATE_SCRIPTS)
-    popup.add_child(close_button)
-    close_button.set_anchors_and_margins_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE)
-    close_button.rect_position += Vector2(-49, 50)
-    close_button.add_stylebox_override("focus", credits.get_stylebox("focus"))
-    close_button.connect("pressed", self, "_close")
-    native.free()
-
-
-func _divider(y):
-    var divider = TextureRect.new()
-    divider.texture = sheet.get_node("Divider1").texture
-    divider.expand = true
-    divider.rect_position = Vector2(85, y)
-    divider.rect_size = Vector2(460, 4)
-    divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    popup.add_child(divider)
-
-
-func _font(size, header = false):
-    var source = heading if header else credits
-    var key = str(size) + str(header)
+func _font(size):
+    var key = str(size)
     if not fonts.has(key):
-        var font = source.get_font("font").duplicate()
-        font.font_data = util.chineseFont2 if header else util.chineseFont1
+        var font = credits.get_font("font").duplicate()
+        font.font_data = util.chineseFont1
         font.size = size
         font.extra_spacing_top = 0
         font.extra_spacing_bottom = 0
-        if not header and size <= 21:
+        if size <= 21:
             font.outline_size = 2
         fonts[key] = font
     return fonts[key]
 
 
-func _label(text, x, y, w, h, size, center = false, header = false, parent = null):
-    var source = heading if header else credits
-    var label = Label.new()
-    label.autowrap = true
-    label.align = Label.ALIGN_CENTER if center else Label.ALIGN_LEFT
-    label.valign = Label.VALIGN_CENTER if center else Label.VALIGN_TOP
-    label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    label.add_font_override("font", _font(size, header))
-    label.add_color_override("font_color", source.get_color("font_color"))
-    if parent == null:
-        parent = popup
-    parent.add_child(label)
-    label.rect_position = Vector2(x, y)
-    label.rect_size = Vector2(w, h)
-    label.text = text
-    return label
-
-
-func _button(parent, text, x, y, w, method, size = 24):
-    # 保留原版 FocusGrabbingControl 的悬停、焦点与点击反应，不复制制作名单的信号连接。
+func _button(text, x, y, w, method, size):
+    # Same native FocusGrabbingControl as the original mod, without unrelated signals.
     var button = credits.duplicate(Node.DUPLICATE_SCRIPTS)
     button.name = "Assist" + method
     button.localized = false
@@ -192,20 +124,27 @@ func _button(parent, text, x, y, w, method, size = 24):
     button.text = text
     button.rect_pivot_offset = Vector2.ZERO
     button.rect_position = Vector2(x, y)
-    button.rect_size = Vector2(w, 51)
+    button.rect_size = Vector2(w, 47)
     for state in ["normal", "hover", "pressed", "focus", "disabled"]:
         button.add_stylebox_override(state, credits.get_stylebox("focus"))
     button.connect("pressed", self, method)
-    parent.add_child(button)
+    popup.add_child(button)
     button.add_font_override("font", _font(size))
     return button
 
 
-func _drag(event):
-    if event is InputEventMouseButton and event.button_index == BUTTON_LEFT:
-        dragging = event.pressed and event.position.y < 110
-        drag_offset = event.position
-    elif event is InputEventMouseMotion and dragging:
-        var limit = get_viewport().get_visible_rect().size - popup.rect_size
-        var point = popup.get_global_mouse_position() - drag_offset
-        popup.rect_position = Vector2(clamp(point.x, 0, limit.x), clamp(point.y, 0, limit.y))
+func _strip_event(event):
+    if not is_instance_valid(popup) or not popup.visible:
+        return false
+    if event is InputEventMouseButton:
+        for button in [run, less_button, more_button]:
+            if button.get_global_rect().has_point(event.position):
+                return true
+    elif event is InputEventKey and event.scancode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+        return popup.get_focus_owner() in [run, less_button, more_button]
+    return false
+
+
+func _position_strip():
+    var bounds = get_viewport().get_visible_rect().size - popup.rect_size
+    popup.rect_position = Vector2(min(18, max(0, bounds.x)), min(28, max(0, bounds.y)))

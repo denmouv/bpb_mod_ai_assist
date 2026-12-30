@@ -1,0 +1,131 @@
+背包乱斗 AI 辅助 1.1.2 · 本机决策协议 bpb.ai.v1
+适配原版 1.1.10。本协议供自行编写策略、模型推理程序或权重适配器的人使用。
+
+一、开始之前
+
+插件只推进玩家已经进入的这一局。玩家在商店点「自动」后才发送盘面，标题页不发请求，不会开新局或放弃存档。自动状态下，玩家可用商店「停止」、控制条外的点击、按键或切出游戏接管。调整延迟不会接管。战斗按游戏设置进行。本局结束即停止。
+
+在游戏的 Mod 管理器中打开「AI 辅助」设置，选择本机 HTTP 即可接入自己的服务，无需安装本地运行环境。
+
+首次使用内置或 NPZ 模型时，在同一页点击「安装运行环境」。请预留至少 1.5 GB 可用空间。运行环境安装程序未签名。玩家确认后，插件从 GitHub 指定发行页下载并校验长度和 SHA256，通过后在后台安装并核对核心清单。请保持游戏开启。设置页的「推理精度」只控制内置和 NPZ 模型。可选 FP32、INT8、BF16、FP16，默认 FP32。切换模型或精度后重启游戏生效。
+
+点击「导入本地 NPZ」可单选一个 445 KiB（455,612 字节）的 A2A P3 权重。插件计算 SHA256，并由本机工具校验结构后保存到 user://bpb_ai_weights/<sha256>.npz。也可通过「刷新天梯」下载审核通过的 GitHub 发行文件。导入和下载都不会自动替换当前选择。到「本机」列表点击「使用」后重启游戏。
+
+以下是供接入方核对的内部配置格式。游戏内设置自动维护此文件，用户无需手动编辑。插件在点击「自动」时读取 UTF-8 JSON 对象，文件上限 1024 字节。
+user://bpb_ai_provider.json
+Windows 默认位置为 %APPDATA%\Godot\app_userdata\Backpack Battles\bpb_ai_provider.json
+
+三种提供方对应的文件内容示例如下。
+{"kind":"http"}
+{"kind":"builtin"}
+{"kind":"npz","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
+
+文件缺失时使用 builtin。文件存在但无效时停止。勿加入 port、url、runs、可执行文件名、命令或其他字段。
+
+http 由玩家自行运行服务，可使用任意架构、推理框架、规则或自定义权重。模型负责从真实状态中选择动作。插件只向 http://127.0.0.1:8765/decide 发送 POST，不探测 /health，不启动程序，不跟随重定向。请只在回环地址监听，确认服务来源可信。本机进程可占用端口，请求编号不能鉴别服务身份。
+
+builtin 和 npz 使用安装包配套的 8766 端口及内部协议。npz 只适用于与 A2A P3 结构兼容、通过游戏内权重工具校验的权重。实际配置记录所选文件的 SHA256，64 位小写十六进制。插件校验核心清单和健康检查，npz 还要求模型标识 A2A-P3-custom、generation 为 0、摘要一致。切换后如提示旧服务仍在运行，请退出游戏再启动。下文只描述独立 http 协议。
+
+二、请求与响应
+
+请求为 UTF-8 JSON，Content-Type 为 application/json。一次只处理一条请求。下面是一份示例请求，场上物品已收仓，货架剩下一件可购买的石头。为便于核对编号，示例使用英文物品名。
+{"schema":"bpb.ai.v1","request_id":"0b4ed352b987eac682164c4710ab92b3","event":"shop","state":{"round":3,"gold":5,"class_id":1,"loadout":1,"mode":1,"wins":2,"losses":0,"tries":5,"survival":false,"reroll_cost":1,"rerolls":0,"choose_one":false,"can_combat":true,"can_reroll":true,"trade_active":false,"want":null,"give":null,"give_data":null,"health":45,"base_stamina":5,"board":[],"storage":[{"uid":"810","gid":11,"index":0,"name":"Leather Bag","label":"Leather Bag","bag":true,"weapon":false,"gem":false,"shape":[[1,1],[1,1]],"locked":false,"sell_price":2,"tradable":false,"gems":[],"gems_ids":[],"gems_uids":[]},{"uid":"811","gid":0,"index":1,"name":"Stone","label":"Stone","bag":false,"weapon":true,"gem":false,"shape":[[1]],"locked":false,"sell_price":1,"tradable":false,"gems":[],"gems_ids":[],"gems_uids":[]},{"uid":"812","gid":5,"index":2,"name":"Banana","label":"Banana","bag":false,"weapon":false,"gem":false,"shape":[[1,0],[1,1]],"locked":false,"sell_price":2,"tradable":false,"gems":[],"gems_ids":[],"gems_uids":[]}],"shop":[{"uid":"813","gid":0,"slot":1,"name":"Stone","label":"Stone","bag":false,"weapon":true,"gem":false,"shape":[[1]],"price":1,"sale":false,"reserved":false,"buyable":true,"can_freeze":true}]}}
+
+服务在 90 秒内返回 HTTP 200，UTF-8 JSON 正文不超过 32768 字节。按原样回传 schema 和本次 request_id，只给出一个 action。除商店可选 highlights 外不接受其他顶级字段。action 不含概率、解释、模型版本或路径。例如在第 2 个货位可购买时返回
+{"schema":"bpb.ai.v1","request_id":"0b4ed352b987eac682164c4710ab92b3","action":{"type":"buy","slot":1},"highlights":[{"type":"buy","slot":1,"probability":0.65},{"type":"reroll","probability":0.2}]}
+
+request_id 是每次新生成的 32 位十六进制字符串。旧回调失效，当前回复中编号错误会停止自动。停止、界面改变、物品实例或盘面变化都会阻止旧建议执行。商店同一回合可能重新请求相同盘面，不能把请求次数当成动作次数。用后续盘面确认实际结果。状态或动作不合法、超时或服务异常时查看「自动」的悬停提示。任何事件均可返回 {"type":"stop"} 交还控制，不要附 highlights。
+
+三、事件与状态
+
+每个请求含有 event。所有事件的 state 都包含下列字段。ID、索引、价格和计数按整数处理，JSON 数值有时带小数点。
+round 为游戏当前显示的回合编号，从 1 开始。结算时按游戏当前值读取。
+class_id 为当前职业编号，loadout 为开局装备编号。例如收割者遗物箱是 1 和 1。
+mode 为原版模式编号，0 排位，1 休闲，2 房间，3 未选择，4 历史。
+wins、losses、tries 为胜、负和剩余尝试次数。survival 为是否已进入生存模式。
+
+shop 在商店可操作时发送。除上述字段外还包含
+gold 当前金币，health 基础生命上限，base_stamina 基础耐力上限。
+reroll_cost 刷新价格，rerolls 本轮已刷新次数，can_reroll 当前能否拉绳刷新。
+choose_one 是否处在选一商店，can_combat 当前能否申请开战。原版弹窗和按钮仍可能阻止操作。
+trade_active 是否有交易，want、give 是交易所需和换得物品的 gid，无交易时为 null。give_data 是原版额外数据或 null。
+shop 为剩余货位数组，board 为在场物品数组，storage 为仓库物品数组。所有索引从 0 开始。
+
+三个数组中的每个物品都有
+uid 游戏实例标识字符串。不同实例即使同名也要分开处理，只在本局使用。
+gid 物品类型编号，name 内部名，label 当前语言显示名。
+bag、weapon、gem 分别是背包、武器、宝石布尔标记。
+shape 未旋转的二维 0/1 矩阵，外层为行。背包使用扩展格，其他物品使用碰撞格。1 表示实际占格。
+部分物品还有 pd、hatch 或 paid，分别是戒指的原版数据、孵化数据、已付款值。
+
+货位另含 slot、price、buyable、sale、reserved、can_freeze。slot 是原版货位 0 至 4，数组可能缺项，必须读 slot。price 已计折扣与免费。其余依次表示可买、打折、已保留、可切换保留。
+
+持有物另含 index、locked、sell_price、tradable，分别为 board 与 storage 拼接后的索引、合成锁定、卖价和是否符合本次交易。每次动作后索引可能改变，务必从新请求读取。
+gems 是已镶宝石名称列表。gems_ids 和 gems_uids 按插槽顺序给出宝石 gid 和 uid，空槽为 null。镶嵌中的宝石没有独立 index。
+在场物另含 x、y、rot 及实际占格 cells，cells 是 [x,y] 数组。
+
+round_result 和 run_result 在回合或整局结算可跳过时发送。返回 {"type":"continue"} 让原版继续，整局结算后停止自动。
+survival 在出现生存选择时发送。返回 {"type":"survive"} 进入生存，或 {"type":"take_win"} 保留胜利并结算。内置和 npz 服务将此选择留给玩家。
+没有标题页、开新局、放弃、设置倍速或更改战斗结果的命令。断线等异常弹窗会停止自动。
+
+四、商店动作
+
+以下每行都是 action 字段的示例，须按当前状态替换编号。只允许列出的参数。
+{"type":"buy","slot":1} 购买可买货物并入库。
+{"type":"buy","slot":1,"x":2,"y":1,"rot":90} 购买后直接放上场。
+{"type":"freeze","slot":1} 切换保留状态，要求 can_freeze 且非选一商店。
+{"type":"reroll"} 在 can_reroll 为真时刷新。
+{"type":"sell","index":2} 出售未锁定的普通物品。与交易目标匹配时禁止卖出。
+{"type":"trade","index":2} 把 tradable 为真、未锁定的普通物品交给原版交易箱，收取交易品。
+{"type":"lock","index":2} 切换非背包物品的合成锁。
+{"type":"place","index":2,"x":2,"y":1,"rot":90} 上场或调整落位。已上场的背包不能单独移动。
+{"type":"store","index":2} 将在场的非背包物品收回仓库。
+{"type":"store_all"} 先收普通物品再收背包。要求盘面非空，当前规则允许移动背包。
+{"type":"socket","index":2,"host":0,"socket":1} 把独立宝石 index 放入宿主 host 的空插槽。host 也是持有物 index。仅支持可拾取的自有物品，不能直接顶替已镶的宝石。
+{"type":"unsocket","index":0,"socket":1} 从宿主 index 的已占插槽摘下宝石并收入仓库。socket 从 0 开始。
+{"type":"combat"} 在 can_combat 为真且非选一商店时，调用原版开战按钮。
+
+棋盘宽 9 高 7，左上角为 (0,0)，向右、向下为正。rot 取顺时针 0、90、180、270 度。旋转 shape 后按实际占格重新取最小外接矩形，x、y 表示该矩形左上角。背包之间不可重叠，普通物品之间不可重叠，每个普通物品的所有格必须有背包承托。
+
+可选的 highlights 最多 10 条。每条是一个合法商店动作加 probability，概率大于 0 且不超过 1，总和不能超过 1。概率至少 0.10 的目标绘制白框。当前动作的确定落位用浅金外接矩形标记。store_all 没有单件高亮。整盘动作不接受非空高亮列表，不能作为高亮项。没有概率估计时省略 highlights。
+
+五、整盘摆放
+
+先用 store_all 清空棋盘，等待新请求。只有 board 为空、非选一商店时才可返回 arrange。以下示例假定当前第 3 回合，仓库里依次是皮包（Leather Bag，2×2）、石头（Stone，1×1）和香蕉（Banana）。皮包放在左上角，石头放进皮包，香蕉留仓。
+{"type":"arrange","plan":{"schema":"bpb.arrange.v1","round":3,"placements":[{"uid":"810","index":0,"gid":11,"x":0,"y":0,"rot":0},{"uid":"811","index":1,"gid":0,"x":0,"y":0,"rot":0}],"storage":[{"uid":"812","index":2,"gid":5}]}}
+
+round 必须匹配。placements 至少一件，先列全部要放的背包，再列普通物品。storage 列出仍留仓的物品。两表必须恰好覆盖全部持有物，每件恰好一次，uid、index、gid 三者同时匹配。最多 96 件，gid 范围 0 至 518。会在落下时替换实例的 263、353、432、455 不能放入 placements。无需列出已镶嵌的宝石。
+整盘预览至少 3 秒。摆放结果核验通过后再询问下一步，模型需要另行发 combat。没有整盘预览的直接开战同样至少等 3 秒。整盘失败时停止自动，只在确认物品与经济状态未变时尝试退回仓库，无法撤销原版事件或随机数消耗。
+
+六、最小接入范例
+
+将下列 Python 3 代码保存为 local_ai.py，在本机运行 python local_ai.py，选择 http 提供方，再进商店点「自动」。示例打印事件后立即停止，便于验证连通性，不会购买或出售物品。替换 decide 函数即可接入自己的策略。
+
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+def decide(event, state):
+    print(event, state["round"], state.get("gold"))
+    return {"type": "stop"}
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        if self.path != "/decide" or "Origin" in self.headers:
+            return self.send_error(403)
+        n = int(self.headers.get("Content-Length", 0))
+        if not 0 < n <= 262144:
+            return self.send_error(400)
+        req = json.loads(self.rfile.read(n))
+        if req["schema"] != "bpb.ai.v1":
+            return self.send_error(400)
+        result = {"schema": "bpb.ai.v1", "request_id": req["request_id"],
+                  "action": decide(req["event"], req["state"])}
+        data = json.dumps(result, allow_nan=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+if __name__ == "__main__":
+    HTTPServer(("127.0.0.1", 8765), Handler).serve_forever()

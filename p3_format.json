@@ -1,0 +1,523 @@
+{
+  "schema": "bpb.a2a.p3.npz.v1",
+  "tensors": [
+    {
+      "name": "pose.items.kinds.weight",
+      "shape": [
+        12,
+        35
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "pose.items.names.weight",
+      "shape": [
+        520,
+        12
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "kind.weight",
+      "shape": [
+        19,
+        12
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "node.weight",
+      "shape": [
+        48,
+        84
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "node.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "tab.0.weight",
+      "shape": [
+        48,
+        37
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "tab.0.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "tab.2.weight",
+      "shape": [
+        48,
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "tab.2.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "space.write.weight",
+      "shape": [
+        12,
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "space.conv.0.weight",
+      "shape": [
+        24,
+        49,
+        3,
+        3
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "space.conv.0.bias",
+      "shape": [
+        24
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "space.conv.2.weight",
+      "shape": [
+        24,
+        24,
+        3,
+        3
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "space.conv.2.bias",
+      "shape": [
+        24
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "space.read.weight",
+      "shape": [
+        48,
+        12
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "edge.weight",
+      "shape": [
+        19,
+        12
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "layer.pair.0.weight",
+      "shape": [
+        48,
+        159
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "layer.pair.0.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "layer.send.weight",
+      "shape": [
+        96,
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "layer.update.0.weight",
+      "shape": [
+        48,
+        144
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "layer.update.0.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "layer.update.2.weight",
+      "shape": [
+        48,
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "layer.update.2.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "layer.norm.weight",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "layer.norm.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "pool.0.weight",
+      "shape": [
+        48,
+        240
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "pool.0.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "pool.1.weight",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "pool.1.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "operation.weight",
+      "shape": [
+        8,
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "plan.0.weight",
+      "shape": [
+        48,
+        207
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "plan.0.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "plan.2.weight",
+      "shape": [
+        1,
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "plan.2.bias",
+      "shape": [
+        1
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "gate.weight",
+      "shape": [
+        8,
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "gate.bias",
+      "shape": [
+        8
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "future.0.weight",
+      "shape": [
+        48,
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "future.0.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "future.2.weight",
+      "shape": [
+        2,
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "future.2.bias",
+      "shape": [
+        2
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "attributes.weight",
+      "shape": [
+        48,
+        10
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "history.weight",
+      "shape": [
+        48,
+        36
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "trade_head.0.weight",
+      "shape": [
+        48,
+        155
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "trade_head.0.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "trade_head.2.weight",
+      "shape": [
+        1,
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "trade_head.2.bias",
+      "shape": [
+        1
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.name.weight",
+      "shape": [
+        520,
+        12
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.kind.weight",
+      "shape": [
+        19,
+        12
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.token.0.weight",
+      "shape": [
+        32,
+        60
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.token.0.bias",
+      "shape": [
+        32
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.context.0.weight",
+      "shape": [
+        32,
+        49
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.context.0.bias",
+      "shape": [
+        32
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.term.0.weight",
+      "shape": [
+        64,
+        120
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.term.0.bias",
+      "shape": [
+        64
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.term.2.weight",
+      "shape": [
+        32,
+        64
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.term.2.bias",
+      "shape": [
+        32
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.linear.0.weight",
+      "shape": [
+        48,
+        32
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.linear.0.bias",
+      "shape": [
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.linear.2.weight",
+      "shape": [
+        2,
+        48
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    },
+    {
+      "name": "repack.linear.2.bias",
+      "shape": [
+        2
+      ],
+      "dtype": "<f4",
+      "shared_with": null
+    }
+  ]
+}

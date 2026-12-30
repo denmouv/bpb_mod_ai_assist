@@ -1,6 +1,8 @@
 extends Reference
 # 静态可核对的几何规则。落位仍由游戏的原生判定二次确认。
-const TYPES = ["buy", "freeze", "reroll", "combat", "place", "store", "lock", "sell"]
+const TYPES = ["buy", "freeze", "reroll", "combat", "place", "store", "lock", "sell", "store_all", "arrange", "trade", "socket", "unsocket"]
+# P3 decoder.execution.REPLACED_ON_DROP (backend also validates its actual set).
+const REPLACED_ON_DROP = [263, 353, 432, 455]
 
 
 func _int_in(n, size):
@@ -64,16 +66,6 @@ func _fits(row, room, x, y, rot):
     return true
 
 
-func _first_fit(state, row):
-    var room = _room(state, row)
-    for rot in [0, 90, 180, 270]:
-        for y in range(7):
-            for x in range(9):
-                if _fits(row, room, x, y, rot):
-                    return {"x": x, "y": y, "rot": rot}
-    return {}
-
-
 func _legal(state, action):
     if typeof(action) != TYPE_DICTIONARY or not action.get("type") in TYPES:
         return false
@@ -81,6 +73,10 @@ func _legal(state, action):
     var p = action.get("probability")
     if not typeof(p) in [TYPE_INT, TYPE_REAL] or not (p > 0 and p <= 1):
         return false
+    if kind == "arrange":
+        return p == 1 and action.size() == 3 and arrangement(state, action.get("plan"))
+    if kind == "store_all":
+        return action.size() == 2 and not state.board.empty() and state.has("rerolls")
     if kind == "combat":
         return action.size() == 2 and state.can_combat and not state.choose_one
     if kind == "reroll":
@@ -100,11 +96,18 @@ func _legal(state, action):
             if action.size() == 3:
                 return true
         "freeze":
-            return action.size() == 3 and not state.choose_one
+            return action.size() == 3 and not state.choose_one and row.can_freeze
         "lock":
             return action.size() == 3 and not row.bag
-        "sell":
-            return action.size() == 3 and not row.bag and not row.locked and not state.trade_active
+        "sell", "trade":
+            return action.size() == 3 and not row.bag and not row.locked and row.tradable == (kind == "trade")
+        "socket":
+            if action.size() != 5 or not row.gem or not _int_in(action.get("host"), state.storage.size() + state.board.size()) or action.host == action.index:
+                return false
+            var receiver = (state.board + state.storage)[int(action.host)]
+            return _int_in(action.get("socket"), receiver.gems_ids.size()) and receiver.gems_ids[int(action.socket)] == null
+        "unsocket":
+            return action.size() == 4 and _int_in(action.get("socket"), row.gems_ids.size()) and row.gems_ids[int(action.socket)] != null
         "store":
             return action.size() == 3 and not row.bag and row.has("cells")
         "place":
@@ -115,6 +118,86 @@ func _legal(state, action):
     if not _int_in(action.get("rot"), 271) or not action.rot in [0, 90, 180, 270]:
         return false
     return _fits(row, _room(state, row), action.x, action.y, action.rot)
+
+
+# The action is one complete target, not a distribution over independent poses.
+# Build the same bag/content occupancy as native placement from an empty board.
+func arrangement(state, plan):
+    if typeof(plan) != TYPE_DICTIONARY or plan.size() != 4 or plan.get("schema") != "bpb.arrange.v1":
+        return false
+    if plan.get("round") != state.round or not state.board.empty() or state.choose_one or not state.has("rerolls"):
+        return false
+    if typeof(plan.get("placements")) != TYPE_ARRAY or typeof(plan.get("storage")) != TYPE_ARRAY:
+        return false
+    if plan.placements.empty() or plan.placements.size() + plan.storage.size() != state.storage.size() or state.storage.size() > 96:
+        return false
+    var seen = {}
+    if not _arrange_assets(state):
+        return false
+    var sim = state.duplicate(false)
+    sim.board = []
+    var ordinary = false
+    for pose in plan.placements:
+        if typeof(pose) != TYPE_DICTIONARY or pose.size() != 6 or not _int_in(pose.get("index"), state.storage.size()):
+            return false
+        var row = state.storage[int(pose.index)]
+        if not _same_arrange_root(row, pose, seen):
+            return false
+        if row.gid in REPLACED_ON_DROP or (row.bag and ordinary):
+            return false
+        ordinary = ordinary or not row.bag
+        if not _int_in(pose.get("x"), 9) or not _int_in(pose.get("y"), 7) or not _int_in(pose.get("rot"), 271) or not pose.rot in [0, 90, 180, 270]:
+            return false
+        if not _fits(row, _room(sim, row), pose.x, pose.y, pose.rot):
+            return false
+        var placed = row.duplicate(false)
+        placed.cells = []
+        for cell in cells(row.shape, pose.x, pose.y, pose.rot):
+            placed.cells.append([int(cell.x), int(cell.y)])
+        sim.board.append(placed)
+    for entry in plan.storage:
+        if typeof(entry) != TYPE_DICTIONARY or entry.size() != 3 or not _int_in(entry.get("index"), state.storage.size()):
+            return false
+        if not _same_arrange_root(state.storage[int(entry.index)], entry, seen):
+            return false
+    return seen.size() == state.storage.size()
+
+
+func _arrange_assets(state):
+    # Every root and socket child belongs to one actual current instance.
+    var identities = {}
+    for i in range(state.storage.size()):
+        var row = state.storage[i]
+        if row.get("index") != i or not _int_in(row.get("gid"), 519) or not _unique_uid(row.get("uid"), identities):
+            return false
+        if typeof(row.get("gems_ids")) != TYPE_ARRAY or typeof(row.get("gems_uids")) != TYPE_ARRAY or row.gems_uids.size() != row.gems_ids.size():
+            return false
+        for j in range(row.gems_ids.size()):
+            var gem = row.gems_ids[j]
+            var uid = row.gems_uids[j]
+            if gem == null:
+                if uid != null:
+                    return false
+            elif not _int_in(gem, 519) or not _unique_uid(uid, identities):
+                return false
+    for offer in state.shop:
+        if not _unique_uid(offer.get("uid"), identities):
+            return false
+    return true
+
+
+func _unique_uid(uid, identities):
+    if typeof(uid) != TYPE_STRING or uid.empty() or uid.length() > 32 or identities.has(uid):
+        return false
+    identities[uid] = true
+    return true
+
+
+func _same_arrange_root(row, entry, seen):
+    if typeof(entry.get("uid")) != TYPE_STRING or entry.uid != row.get("uid") or entry.get("index") != row.index or not _int_in(entry.get("gid"), 519) or entry.gid != row.gid or seen.has(entry.uid):
+        return false
+    seen[entry.uid] = true
+    return true
 
 
 func _higher(a, b):
@@ -144,65 +227,28 @@ func visible_choices(state, actions):
     return visible
 
 
-func describe(state, action):
-    var row = target(state, action)
-    var where = ""
-    if action.has("x"):
-        where = " → (%d,%d) %d°" % [action.x, action.y, action.rot]
-    match action.type:
-        "buy":
-            return "买 %s · %d 金%s" % [row.label, row.price, where if where != "" else " → 入库"]
-        "place":
-            return "放 %s%s" % [row.label, where]
-        "store":
-            return "收起 " + row.label
-        "freeze":
-            return ("取消保留 " if row.reserved else "保留 ") + row.label
-        "lock":
-            return ("解锁 " if row.locked else "锁定 ") + row.label
-        "sell":
-            return "卖出 %s · 得 %d 金" % [row.label, row.sell_price]
-        "reroll":
-            return "刷新 · %d 金" % state.reroll_cost
-        "combat":
-            return "开始战斗"
-
-
-func offline(state):
-    var result = []
-    var armed = false
-    for item in state.board:
-        armed = armed or item.weapon
-    for item in state.storage:
-        var pose = _first_fit(state, item)
-        if pose.empty():
-            continue
-        pose.type = "place"
-        pose.index = item.index
-        pose.probability = 14
-        result.append(pose)
-        if result.size() >= 4:
-            break
-    for item in state.shop:
-        if not item.buyable:
-            if not item.reserved and item.sale and not state.choose_one:
-                result.append({"type": "freeze", "slot": item.slot, "probability": 3})
-            continue
-        var action = _first_fit(state, item)
-        if action.empty() and not state.choose_one:
-            continue
-        action.type = "buy"
-        action.slot = item.slot
-        action.probability = 12 if item.weapon and not armed else (7 if item.sale or item.bag else 3)
-        result.append(action)
-    if not state.choose_one:
-        if state.can_reroll:
-            result.append({"type": "reroll", "probability": 2})
-        if state.can_combat:
-            result.append({"type": "combat", "probability": 6 if state.gold < 3 else 1})
+func marks(state, decision, require_score = true):
+    if not decision.get("phase") in ["entry", "shop", "layout", "combat"]:
+        return null
+    if require_score and decision.phase in ["layout", "combat"] and score_line(decision).empty():
+        return null
+    var result = decision.get("highlights")
+    if typeof(result) != TYPE_ARRAY or result.size() > 10 or (decision.phase == "layout" and not result.empty()):
+        return null
     var total = 0.0
-    for option in result:
-        total += option.probability
-    for option in result:
-        option.probability = option.probability / total
+    for action in result:
+        if not _legal(state, action) or action.type == "arrange":
+            return null
+        total += action.probability
+    if total > 1.0001:
+        return null
     return result
+
+
+func score_line(decision):
+    var count = decision.get("count")
+    var wins = decision.get("wins")
+    var size = decision.get("candidates")
+    if not _int_in(count, 100001) or count == 0 or not _int_in(wins, count + 1) or not _int_in(size, 11) or size == 0:
+        return ""
+    return "%d 选 1 · 胜率 %.1f%%（%d 场）" % [size, 100.0 * wins / count, count]

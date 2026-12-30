@@ -1,161 +1,4 @@
-extends SceneTree
-# 仅测试用，合成商店与玩家。端口由 Python 夹具动态分配。
-class Stock:
-    var items = []
-    var tilemap = TileMap.new()
-
-    func isTradeActive():
-        return false
-
-    func getItems():
-        return items
-
-
-class TestGame:
-    extends Node
-    signal menu_close
-    var options
-    var PLAYER = {"INVENTORY": Stock.new()}
-    var STORAGEBOX = Stock.new()
-    var SELLBOX = {"tradeNode": Stock.new()}
-    var draggedItem = null
-    var gridStorage
-    var rerollRope
-    var lastItemDropTime = 0.0
-    var canCancelSwitch = false
-    var inventoryEditMode = 0
-    var replacementPending = false
-    var startCombatButton = Button.new()
-
-    func isSwitchToCombatPossible():
-        return true
-
-    func isActive():
-        return false
-    var curRound = 3
-    var curClass = 2
-    var gold = 4
-    var ready_for_shop = false
-
-    func getGold():
-        return gold
-
-    func isShopActive():
-        return ready_for_shop
-
-    func isMenuOpen():
-        return false
-
-
-class TestOffer:
-    var reserved = true
-    var item
-    var onSale = true
-    var bought = false
-    var free = false
-
-    func canPlayerReserve():
-        return not bought
-
-    func onReserveButtonPressed():
-        reserved = not reserved
-
-
-class PhysicsRope:
-    extends Node2D
-    var tagSprite
-    var grabbed = false
-    var rerollReadyTime = 0.0
-
-    func isGrabbed():
-        return grabbed
-
-
-class TestRope:
-    extends Button
-    var game
-    var tag
-    var physicsRope
-    var rerollReadyTime = 0.0
-    var physical_pulls = 0
-
-    func isGrabbed():
-        return false
-
-    func onPhysicsRopePulled():
-        physical_pulls += 1
-        onPulled()
-
-    func onPulled():
-        game.gold -= 1
-
-
-class TestShop:
-    extends Node
-    var slots = []
-    var chooseOneShop = false
-
-    func getRerollCost():
-        return 1
-
-
-class TestItem:
-    var occupiedCells = [Vector2(2, 1), Vector2(2, 2)]
-    var rotation_degrees = -90.0
-    var visible = true
-    var placed = false
-    var sprite = Sprite.new()
-
-    func isPickingPossible():
-        return true
-
-    func getCollisionCells():
-        return [Vector2.ZERO, Vector2.RIGHT]
-
-    func isLocked():
-        return false
-
-    func getSellPrice():
-        return 2
-
-    func getFaceDirection():
-        return 3
-    var weapon = false
-
-    func getName():
-        return "Sample"
-
-    func getTranslatedName(_one_line):
-        return "样品"
-
-    func getIndex():
-        return 123
-
-    func isBag():
-        return false
-
-    func isWeapon():
-        return weapon
-
-    func getPrice():
-        return 6
-
-    func getSalePrice():
-        return 3
-
-    func getGemsNoNull():
-        return []
-
-    func getTopLeftCell():
-        return occupiedCells[0]
-
-
-class TestUtil:
-    extends Node
-    var time = 20.0
-    var chineseFont1 = load("res://test.otf" if File.new().file_exists("res://test.otf") else "res://test.ttf")
-    var chineseFont2 = load("res://title.ttf")
-
+extends "res://assist_fixture.gd"
 
 var failed = 0
 var count = 0
@@ -181,14 +24,15 @@ func _init():
 func _run():
     _check(ProjectSettings.load_resource_pack("res://candidate.zip", true), "runtime mount")
     var main = _add(root, Node.new(), "Main")
-    var combat = _add(main, Node2D.new(), "Combat")
+    var combat = _add(main, TestCombat.new(), "Combat")
     combat.hide()
     _add(root, TestUtil.new(), "Util")
     var game = _add(root, TestGame.new(), "Game")
     game.options = _add(game, load("res://Options.tscn").instance(), "Options")
     game.options.hide()
     var shop = _add(main, TestShop.new(), "Shop")
-    _add(root, TestGame.new(), "InputBlocker")
+    var blocker = _add(root, TestGame.new(), "InputBlocker")
+    _add(root, TestGame.new(), "ItemBook")
     _add(shop, Node.new(), "Reroll")
     var rope = _add(shop.get_node("Reroll"), TestRope.new(), "RerollRope")
     rope.game = game
@@ -220,34 +64,84 @@ func _run():
     shop.slots = [{"bought": true}, {"bought": false, "item": owned}, offer]
     var mod = _add(main, load("res://mods/ai_assist/main.gd").new(), "Mod_ai_assist")
     yield(self, "idle_frame")
-    _check(not mod.entry.visible, "title")
-    _check(mod.bpb_configure() and mod.popup.visible and mod.ask.disabled, "guide")
-    load("res://skin_probe.gd").new().verify(self, mod)
-    mod.bpb_configure()
-    game.emit_signal("menu_close")
-    _check(not mod.popup.visible, "menu_close")
+    _check(not mod.popup.visible and mod.weight_panel == null, "no title or settings popup")
+    game.state = game.State.Shop
     game.ready_for_shop = true
+    blocker.blocked = true
     yield(self, "idle_frame")
+    _check(mod.popup.visible and mod.run.disabled, "shop strip visible while native action blocked")
+    blocker.blocked = false
     yield(self, "idle_frame")
-    _check(mod.entry.visible, "shop")
-    mod.entry.emit_signal("pressed")
-    _check(mod.entry.clicks == 1 and mod.credits.clicks == 0, "native click isolated")
+    _check(mod.popup.visible and not mod.run.disabled and mod.run.text == "自动", "shop auto entry")
+    _check(mod.popup.rect_size == Vector2(286,56) and mod.popup.get_child_count() == 5, "only auto delay controls")
+    mod.launcher.sha = "invalid"
+    mod.run.emit_signal("pressed")
+    _check(not mod.auto_play and mod.http == null and "清单" in mod.run.hint_tooltip, "mismatched core refused")
+    mod.launcher.sha = mod.MANIFEST_SHA
+    var slow = _add(main, HTTPRequest.new(), "SlowProbe")
+    slow.timeout = 1
+    _check(mod.launcher.probe(slow, "http://127.0.0.1:" + OS.get_environment("TEST_SLOW_PORT")) == OK, "probe busy service")
+    yield(create_timer(0.5), "timeout")
+    mod.launcher.observe(slow)
+    var busy = yield(slow, "request_completed")
+    _check(mod.launcher.connected and busy[0] == HTTPRequest.RESULT_TIMEOUT, "slow service connected")
+    mod._health(busy[0], busy[1], busy[3])
+    slow.queue_free()
+    _check(mod.launcher.deadline == 0 and "8766" in mod.run.hint_tooltip, "slow service never starts another instance")
+    mod._health(HTTPRequest.RESULT_SUCCESS, 200, "{}".to_utf8())
+    _check(not mod.p3_ready and mod.http == null and "版本" in mod.run.hint_tooltip, "foreign service receives no state")
+    var cold = _add(main, HTTPRequest.new(), "ColdProbe")
+    cold.timeout = 3
+    _check(mod.launcher.probe(cold, "http://127.0.0.1:" + OS.get_environment("TEST_COLD_PORT")) == OK, "probe unserved port")
+    mod.launcher.observe(cold)
+    var response = yield(cold, "request_completed")
+    _check(mod.launcher.absent(response[0]), "Windows connection refused result " + str(response[0]))
+    mod._health(response[0], response[1], response[3])
+    cold.queue_free()
+    var limit = mod.launcher.deadline
+    mod._health(HTTPRequest.RESULT_CANT_CONNECT, 0, PoolByteArray())
+    _check(limit > OS.get_ticks_msec() and limit == mod.launcher.deadline, "cold start only once")
+    _check(mod.launcher.start_once(limit) != "", "cold start timeout")
+    mod._close()
+    load("res://skin_probe.gd").new().verify(self, mod)
+    mod.delay = 10.0
+    mod.run.emit_signal("pressed")
+    _check(mod.run.clicks == 2 and mod.credits.clicks == 0 and mod.auto_play and mod.http != null, "native auto click isolated")
+    _check(mod.run.text == "停止", "stop caption")
+    _check(mod._snapshot().board[0].has("uid"), "P3 instance")
+    _check(mod._snapshot().board[0].gems_ids == [null] and mod._snapshot().health == 25, "P3 slots")
+    _check(mod.policy.score_line({"count":1000,"wins":687,"candidates":10}).find("68.7%") >= 0, "win rate")
+    for _step in range(80):
+        yield(create_timer(0.05), "timeout")
+        if mod.http == null:
+            break
+    _check(mod.auto_play and mod.p3_ready and mod.launcher.deadline == 0 and not mod.choices.empty() and mod.next_step > OS.get_ticks_msec(), "mock P3 response and countdown")
+    _check(mod.policy.marks(mod.current, {"phase":"layout","highlights":[]}) == null, "no fake odds")
+    _check(mod.policy.marks(mod.current, {"phase":"shop","highlights":[{"type":"buy","slot":99,"probability":1}]}) == null, "invalid highlight")
+    var event = InputEventMouseButton.new()
+    event.button_index = BUTTON_LEFT
+    event.pressed = true
+    event.position = mod.less_button.get_global_rect().position + Vector2(10,10)
+    mod._input(event)
+    mod.delay = 1.0
+    mod.less_button.emit_signal("pressed")
+    _check(mod.auto_play and mod.delay == 0.5 and File.new().file_exists(mod.CFG), "delay click never takes over")
+    event.position = Vector2(1000,700)
+    mod._input(event)
+    _check(not mod.auto_play and mod.popup.visible and mod.choices.empty() and mod.frames.rows.empty(), "outside click takes over but strip remains")
     var state = mod._snapshot()
     _check(state.shop.size() == 1 and state.shop[0].slot == 2 and state.shop[0].reserved, "retained slots")
     _check(state.shop[0].shape == [[1,1]] and state.shop[0].buyable and state.can_reroll, "shop mask and shape")
     _check(state.shop[0].price == 3 and state.shop[0].sale, "sale price")
     _check(state.board.size() == 1 and state.board[0].rot == 270 and state.board[0].x == 2, "board")
     _check(state.storage.size() == 1 and state.round == 3 and state.gold == 4, "state")
-    _check("离线规则" in mod.status.text and mod.http == null and not mod.frames.rows.empty(), "offline rule")
     shop.slots[2].free = true
     _check(mod._snapshot().shop[0].price == 0, "free")
     shop.slots[2].free = false
     game.gold = 1
-    mod._offline()
-    _check(not "买 " in mod.note.text, "insufficient gold")
+    _check(not mod._snapshot().shop[0].buyable, "insufficient gold")
     shop.chooseOneShop = true
-    mod._offline()
-    _check(not "刷新" in mod.note.text and not "开战" in mod.note.text, "skill")
+    _check(mod._snapshot().choose_one and not mod.policy._legal(mod._snapshot(), {"type":"combat","probability":1}), "skill menu")
     shop.chooseOneShop = false
     game.gold = 4
     var choices = [{"type":"freeze","slot":2,"probability":0.05},{"type":"buy","slot":2,"probability":0.95}]
@@ -267,78 +161,170 @@ func _run():
     _check(mod.policy.visible_choices(state, [{"type":"reroll","probability":0.6},{"type":"reroll","probability":0.4}]) == null, "duplicate")
     _check(mod.policy.visible_choices(state, [{"type":"combat","probability":1,"slot":0}]) == null, "unknown field")
     _check(mod.policy.visible_choices(state, [{"type":"other","probability":1}]) == null, "unknown action")
-    mod._offline()
-    mod._offer("离线规则", choices, "样品正在打折，买后还剩 1 金。请先确认背包空间。")
+    _check(mod._read(), "read actual P3 frame")
+    mod.frames.highlight(mod, [{"type":"buy","slot":2,"probability":0.95}])
     _check(mod.frames.rows.size() == 1 and mod.frames.rows[0].node == sword.sprite, "target frame")
+    var purchase = {"type":"buy","slot":2,"x":0,"y":0,"rot":0,"probability":0.10}
+    mod.frames.highlight(mod, [{"type":"freeze","slot":2,"probability":0.09999},purchase], purchase)
+    _check(mod.frames.rows.size() == 2 and mod.frames.rows[1].node == sword.sprite, "10 percent threshold")
+    _check(mod.frames.rows[0].planned and mod.frames.rows[0].bounds == Rect2(0,0,2,1), "single buy destination")
+    var original_shape = mod.current.storage[0].shape
+    mod.current.storage[0].shape = [[1,0,0],[1,1,1]]
+    var planned = {"type":"place","index":1,"x":3,"y":2,"rot":90,"probability":1}
+    mod.frames.highlight(mod, [], planned)
+    var destination = mod.frames.rows[0]
+    _check(mod.frames.rows.size() == 1 and destination.planned and destination.bounds == Rect2(3,2,2,3), "one rotated L bounding rectangle")
+    destination.node.cell_size = Vector2(80,80)
+    destination.node.scale = Vector2(0.5,0.5)
+    destination.node.position = Vector2(40,15)
+    _check(mod.frames._rect(destination) == Rect2(160,95,80,120), "board transform")
+    mod.frames.highlight(mod, [planned], planned)
+    _check(mod.frames.rows.size() == 2 and mod.frames.rows[0].planned and mod.frames.rows[1].node == game.STORAGEBOX.items[0].sprite, "place target and one gold outline")
+    mod.frames.highlight(mod, [], {"type":"arrange","plan":{"placements":[planned,purchase]}})
+    _check(mod.frames.rows.size() == 2 and mod.frames.rows[0].bounds == Rect2(3,2,2,3) and mod.frames.rows[1].bounds == Rect2(0,0,2,1), "one outline per item in batch")
+    mod.current.storage[0].shape = original_shape
+    mod.frames.highlight(mod, choices)
+
     var capture = OS.get_environment("BPB_ASSIST_SCREEN")
     if not capture.empty():
         yield(VisualServer, "frame_post_draw")
         var screenshot = root.get_texture().get_data()
         screenshot.flip_y()
         _check(screenshot.save_png(capture) == OK, "screenshot")
-    mod._start()
-    _check(mod.auto_play and mod.next_step > OS.get_ticks_msec(), "countdown")
-    var event = InputEventMouseButton.new()
-    event.button_index = BUTTON_LEFT
-    event.pressed = true
-    mod._input(event)
-    _check(not mod.auto_play and mod.choices.empty() and mod.frames.rows.empty(), "takeover")
-    mod._offline()
-    mod._offer("本地", [{"type":"sell","index":1,"probability":1}], "卖出")
-    mod._start()
-    _check(not mod.auto_play and mod.single.text == "确认卖出", "sale confirmation")
-    mod._less()
-    mod._toggle()
-    _check(mod.delay == 2.5 and not mod.frames.pulse and File.new().file_exists(mod.CFG), "settings")
-    mod.ask.emit_signal("pressed")
-    for _step in range(80):
-        yield(create_timer(0.05), "timeout")
-        if mod.http == null:
+    mod._close()
+    # 实际回环请求。临时阻塞两帧后，同一盘也必须从头预览。
+    mod.delay = 0.1
+    owned.bag = true
+    owned.placed = false
+    game.PLAYER.INVENTORY.items.erase(owned)
+    game.STORAGEBOX.items.append(owned)
+    mod.run.emit_signal("pressed")
+    for _i in range(100):
+        yield(self, "idle_frame")
+        if mod.next_step > 0:
             break
-    _check("规则示例" in mod.note.text and "买 样品" in mod.note.text and not mod.ask.disabled, "loopback")
-    mod._ask()
+    _check(mod.phase == "layout" and mod.next_step >= OS.get_ticks_msec() + 2900, "initial three second review")
+    blocker.blocked = true
+    yield(self, "idle_frame")
+    yield(self, "idle_frame")
+    _check(mod.auto_play and mod.next_step == 0 and mod.frames.rows.empty(), "interrupt preview")
+    blocker.blocked = false
+    var resumed = mod.settle
+    for _i in range(80):
+        yield(create_timer(0.01), "timeout")
+        if mod.next_step > 0:
+            break
+    _check(mod.phase == "layout" and mod.next_step >= resumed + 3000 and mod.next_step >= OS.get_ticks_msec() + 2900, "full review after two blocked frames")
+    _check(mod.layout_round == -1, "preview is not a completed layout")
+    # 模拟已落位盘面，核验通过后才允许开战按普通延迟执行。
+    var witness = {"before":mod.current,"mode":"verify","plan":mod.choices[0].plan,"earliest":0,"deadline":0}
+    mod._cancel()
+    mod.next_step = 0
+    game.STORAGEBOX.items.erase(owned)
+    game.PLAYER.INVENTORY.items.append(owned)
+    owned.placed = true
+    mod.arrangement = witness
+    mod._verify_arrangement(OS.get_ticks_msec())
+    _check(mod.layout_round == game.curRound, "verified layout completed")
+    mod.phase = "combat"
+    mod._schedule()
+    _check(mod.next_step < OS.get_ticks_msec() + 200, "verified layout need not wait twice")
+    mod._close()
+    owned.bag = false
+    mod.delay = 1.0
+    mod.run.emit_signal("pressed")
     var first = mod.ticket
     _check(not mod._valid({"schema":"bpb.action.v1","request_id":"other","actions":[],"advice":"ok"}), "wrong id")
     _check(not mod._valid({"schema":"bpb.action.v1","request_id":first,"actions":[],"advice":3}), "bad advice")
-    game.gold = 3
-    yield(create_timer(0.6), "timeout")
-    _check(mod.http == null and "盘面已变化" in mod.note.text, "changed")
-    mod._ask()
-    mod._close()
-    _check(not mod.popup.visible and mod.http == null and mod.ticket == "", "cancel")
-    load("res://action_probe.gd").new().run(self, mod.steps)
-    mod._open()
-    mod._offer("测试", [{"type":"combat","probability":1}], "准备")
-    mod._start()
-    _check(not mod.auto_play and mod.run.disabled and mod.single.text == "确认开战", "combat requires click")
-    mod._offline()
-    mod._offer("测试", [{"type":"freeze","probability":1,"slot":2}], "保留")
-    mod.delay = 0.5
     mod.run.emit_signal("pressed")
+    _check(mod.popup.visible and mod.http == null and mod.ticket == "", "stop cancels request, strip remains")
+    load("res://arrange_probe.gd").new().run(self, mod.policy, mod.arranger, mod.steps)
+    var actions = load("res://action_probe.gd").new()
+    yield(actions.run(self, mod.steps), "completed")
+    mod.delay = 10.0
+    _prime(mod, {"type":"combat","probability":1})
+    _check(mod.auto_play and mod.policy.visible_choices(mod.current, [{"type":"store_all","probability":1}]) != null, "P3 rearrange")
+    mod._execute()
+    _check(game.startCombatButton.starts == 1 and mod.auto_play and mod.cycle.waiting and mod.popup.visible, "switch pending retains stop")
+    game.canCancelSwitch = true
+    yield(self, "idle_frame")
+    _check(mod.popup.visible and not mod.run.disabled, "can stop during cancelled switch")
+    event.position = Vector2(1000,700)
+    mod._input(event)
+    _check(not mod.auto_play and not mod.cycle.waiting and mod.popup.visible, "manual cancel does not erase strip")
+    game.canCancelSwitch = false
+    yield(self, "idle_frame")
+    _check(mod.popup.visible and not mod.run.disabled and mod.run.text == "自动", "can resume after cancel")
+    _prime(mod, {"type":"combat","probability":1})
+    mod._execute()
+    _check(game.startCombatButton.starts == 2 and mod.auto_play and mod.cycle.waiting, "restarted automatic combat")
+    game.ready_for_shop = false
+    game.state = game.State.Combat
+    combat.show()
+    combat.phase = combat.Phase.RoundResult
+    yield(self, "idle_frame")
+    _check(mod.auto_play and not mod.popup.visible and combat.skips == 0, "await result")
+    combat.phase = combat.Phase.RoundResultSkippable
+    blocker.blocked = true
+    yield(self, "idle_frame")
+    _check(combat.skips == 0, "result blocked")
+    blocker.blocked = false
+    yield(self, "idle_frame")
+    yield(self, "idle_frame")
+    _check(combat.skips == 1 and mod.auto_play, "skip once")
+    game.curRound += 1
+    game.state = game.State.Shop
+    game.ready_for_shop = true
+    blocker.blocked = true
+    yield(self, "idle_frame")
+    _check(mod.auto_play and mod.popup.visible and mod.choices.empty(), "shop strip reappears before combat scene hides")
+    combat.hide()
+    blocker.blocked = false
+    for _step in range(60):
+        yield(create_timer(0.05), "timeout")
+        if not mod.choices.empty():
+            break
+    _check(mod.auto_play and mod.current.round == 4 and mod.next_step > 0 and mod.popup.visible, "mock P3 resumes next shop")
+    _prime(mod, {"type":"combat","probability":1})
+    mod._execute()
+    game.state = game.State.Combat
+    combat.show()
+    combat.phase = combat.Phase.RunResultSkippable
+    yield(self, "idle_frame")
+    yield(self, "idle_frame")
+    _check(not mod.auto_play and combat.skips == 2 and game.startCombatButton.starts == 3, "final result stops")
+    game.state = game.State.Shop
+    combat.hide()
+    for _i in range(12):
+        _prime(mod, {"type":"freeze","probability":1,"slot":2})
+        mod._execute()
+    _check(mod.auto_play and offer.reserved, "more than ten automatic actions")
+    mod._close()
+    mod.delay = 0.5
+    _prime(mod, {"type":"freeze","probability":1,"slot":2})
     yield(create_timer(0.2), "timeout")
     _check(offer.reserved, "wait before executing")
-    yield(create_timer(0.55), "timeout")
+    yield(create_timer(0.36), "timeout")
     _check(not offer.reserved and mod.auto_play and mod.settle > 0, "automatic action")
-    yield(create_timer(0.9), "timeout")
+    yield(create_timer(0.4), "timeout")
     _check(mod.auto_play and not mod.choices.empty(), "next decision")
     var key = InputEventKey.new()
     key.scancode = KEY_SPACE
     key.pressed = true
-    Input.parse_input_event(key)
-    yield(self, "idle_frame")
-    _check(not mod.auto_play, "keyboard takeover")
-    mod._offline()
-    mod._offer("测试", [{"type":"reroll","probability":1}], "刷新")
-    mod.single.emit_signal("pressed")
-    _check(game.gold == 2 and not mod.auto_play and mod.choices.empty(), "single reroll")
-    mod._offline()
-    mod._offer("测试", [{"type":"reroll","probability":1}], "刷新")
-    mod._start()
+    mod.run.release_focus()
+    mod.less_button.release_focus()
+    mod.more_button.release_focus()
+    mod._input(key)
+    _check(not mod.auto_play and mod.popup.visible, "keyboard takeover")
     game.gold = 4
-    yield(create_timer(0.7), "timeout")
-    _check(game.gold == 4 and not mod.auto_play and mod.choices.empty(), "cancel stale auto")
-    mod._offline()
-    mod._offer("测试", [{"type":"reroll","probability":1}], "刷新")
+    _prime(mod, {"type":"reroll","probability":1})
+    var expected_gold = game.gold
+    game.gold = 5
+    mod._execute()
+    _check(game.gold == expected_gold + 1 and mod.auto_play and mod.choices.empty(), "stale P3 reanalyses instead of acting")
+    mod._close()
+    game.gold = 4
+    _prime(mod, {"type":"reroll","probability":1})
     _check(mod.frames.rows[0].node == rope.tag.sprite, "standard rope")
     var physics = _add(shop, PhysicsRope.new(), "Physics")
     physics.tagSprite = _add(physics, Sprite.new(), "Moving")
@@ -350,41 +336,55 @@ func _run():
     physics.rerollReadyTime = 30.0
     _check(not mod._snapshot().can_reroll, "rope cooldown")
     physics.rerollReadyTime = 0.0
-    mod._start()
     physics.grabbed = true
     yield(self, "idle_frame")
     yield(self, "idle_frame")
-    _check(not mod.auto_play and mod.frames.rows.empty() and game.gold == 4, "pull takeover")
+    _check(not mod.auto_play and mod.frames.rows.empty() and game.gold == 4 and mod.popup.visible, "pull takeover")
     physics.grabbed = false
-    mod._open()
-    mod._offer("测试", [{"type":"reroll","probability":1}], "刷新")
-    mod.single.emit_signal("pressed")
+    _prime(mod, {"type":"reroll","probability":1})
+    mod._execute()
     _check(rope.physical_pulls == 1 and game.gold == 3, "physical reroll")
-    mod._offline()
-    mod._offer("测试", [{"type":"reroll","probability":1}], "刷新")
+    _prime(mod, {"type":"reroll","probability":1})
     physics.queue_free()
     rope.physicsRope = null
     rope.show()
     yield(self, "idle_frame")
     yield(self, "idle_frame")
     _check(mod.frames.rows[0].node == rope.tag.sprite, "return to standard rope")
-    game.gridStorage.show()
-    mod._offline()
-    _check(mod._snapshot().empty() and "普通储物箱" in mod.note.text, "grid storage")
-    game.gridStorage.hide()
     mod._close()
+    yield(load("res://provider_probe.gd").new().run(self, mod), "completed")
+    var fixture = _add(root, load("res://weight_probe.gd").new(), "WeightFixture")
+    yield(fixture.run(self, mod), "completed")
     game.draggedItem = sword
-    _check(mod._snapshot().empty(), "drag")
-    game.draggedItem = null
-    mod._open()
-    combat.show()
     yield(self, "idle_frame")
+    yield(self, "idle_frame")
+    _check(mod._snapshot().empty() and mod.popup.visible and mod.run.disabled, "drag blocks action, not strip")
+    game.draggedItem = null
+    game.state = game.State.Combat
+    combat.show()
     yield(self, "idle_frame")
     _check(mod._snapshot().empty() and not mod.popup.visible, "combat")
     _check(mod.bpb_can_unload() and mod.bpb_unload() and not game.is_connected("menu_close", mod, "_close"), "unload")
-    for node in [root.get_node("InputBlocker"), game]:
+    for node in [root.get_node("InputBlocker"), root.get_node("ItemBook"), game]:
         for obj in [node.startCombatButton, node.PLAYER.INVENTORY.tilemap, node.STORAGEBOX.tilemap, node.SELLBOX.tradeNode.tilemap]:
             if not obj.is_inside_tree():
                 obj.free()
     print("AI_ASSIST checks=", count, " failed=", failed)
     quit(1 if failed else 0)
+
+
+func _prime(mod, action):
+    # Fixture-only injection through the same native validation/action path.
+    mod.auto_play = true
+    _check(mod._read(), "prepare exact P3 frame")
+    var phase = "combat" if action.type == "combat" else "shop"
+    var decision = {"phase":phase, "highlights":[action], "confidence":1.0}
+    if phase == "combat":
+        decision["count"] = 1000
+        decision["wins"] = 613
+        decision["candidates"] = 10
+        decision["highlights"] = []
+        decision["confidence"] = null
+    mod._offer([action], decision)
+    mod._sync_strip()
+    _check(not mod.choices.empty(), "fixture action accepted")

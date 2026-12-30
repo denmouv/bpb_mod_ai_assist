@@ -3,21 +3,46 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 SCRIPT = "files/mods/ai_assist/main.gd"
 MEMBERS = [
-    f"files/mods/ai_assist/{name}.gd" for name in ("main", "policy", "frames", "steps", "ui")
+    f"files/mods/ai_assist/{name}.gd"
+    for name in (
+        "main",
+        "policy",
+        "frames",
+        "steps",
+        "ui",
+        "board",
+        "cycle",
+        "arrange",
+        "launcher",
+        "provider",
+        "weight_store",
+        "weight_download",
+        "weight_panel",
+        "runtime_install",
+    )
 ]
-VERSION = "1.0.1"
+VERSION = "1.1.2"
+PLACEHOLDER = b"__BPB_P3_MANIFEST_SHA256__"
+RUNTIME = "files/mods/ai_assist/runtime_install.gd"
+RUNTIME_SHA = b"__BPB_P3_RUNTIME_SHA256__"
+RUNTIME_BYTES = b"__BPB_P3_RUNTIME_BYTES__"
 
 
-def manifest():
+def sources():
+    return {member: (ROOT / member).read_bytes() for member in MEMBERS}
+
+
+def manifest(files):
     entries = []
     for member in MEMBERS:
-        code = (ROOT / member).read_bytes()
+        code = files[member]
         entries.append(
             {
                 "res_path": "res://" + member[6:],
@@ -41,9 +66,25 @@ def manifest():
     return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
 
 
-def build(output):
-    if manifest() != (ROOT / "mod.json").read_bytes():
+def build(output, manifest_sha, runtime_sha, runtime_bytes):
+    if not re.fullmatch(r"[0-9a-f]{64}", runtime_sha):
+        raise ValueError("需要运行环境安装程序的小写 SHA256。")
+    if type(runtime_bytes) is not int or not 0 < runtime_bytes <= 2_147_483_647:
+        raise ValueError("运行环境安装程序大小无效。")
+    if not re.fullmatch(r"[0-9a-f]{64}", manifest_sha):
+        raise ValueError("需要 core/release.json 的小写 SHA256。")
+    files = sources()
+    if manifest(files) != (ROOT / "mod.json").read_bytes():
         raise ValueError("mod.json 与源码不符，检查改动后用 --update 更新清单。")
+    if files[SCRIPT].count(PLACEHOLDER) != 1:
+        raise ValueError("启动脚本内应有且仅有一处核心清单摘要占位符。")
+    files[SCRIPT] = files[SCRIPT].replace(PLACEHOLDER, manifest_sha.encode("ascii"))
+    for marker, value in [(RUNTIME_SHA, runtime_sha), (RUNTIME_BYTES, str(runtime_bytes))]:
+        if files[RUNTIME].count(marker) != 1:
+            raise ValueError("运行环境安装脚本中缺失或重复的占位符。")
+        files[RUNTIME] = files[RUNTIME].replace(marker, value.encode("ascii"))
+    files["mod.json"] = manifest(files)
+    files["README.md"] = (ROOT / "README.md").read_bytes()
     output.mkdir(parents=True, exist_ok=True)
     path = output / f"ai_assist-{VERSION}.zip"
     with ZipFile(path, "w") as package:
@@ -51,16 +92,23 @@ def build(output):
             info = ZipInfo(member)
             info.create_system = 3
             info.external_attr = 0o100644 << 16
-            package.writestr(info, (ROOT / member).read_bytes())
+            package.writestr(info, files[member])
     return path
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
-    parser.add_argument("--update", action="store_true", help="更新 mod.json 后打包")
+    parser.add_argument("--manifest-sha", help="与安装包配套的 core/release.json 的 SHA256")
+    parser.add_argument("--runtime-sha", help="GitHub 运行环境安装程序的 SHA256")
+    parser.add_argument("--runtime-bytes", type=int, help="运行环境安装程序的字节数")
+    parser.add_argument("--update", action="store_true", help="更新源码清单 mod.json")
     args = parser.parse_args()
     if args.update:
-        (ROOT / "mod.json").write_bytes(manifest())
-    result = build(args.out)
-    print(result, hashlib.sha256(result.read_bytes()).hexdigest())
+        (ROOT / "mod.json").write_bytes(manifest(sources()))
+    pins = (args.manifest_sha, args.runtime_sha, args.runtime_bytes)
+    if all(pin is not None for pin in pins):
+        result = build(args.out, *pins)
+        print(result, hashlib.sha256(result.read_bytes()).hexdigest())
+    elif not args.update or any(pin is not None for pin in pins):
+        parser.error("构建安装包须提供 --manifest-sha、--runtime-sha 和 --runtime-bytes")

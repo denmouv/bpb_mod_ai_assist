@@ -2,7 +2,7 @@
   "schema": "bpb.modpack.v1",
   "id": "ai_assist",
   "label": "AI 辅助",
-  "version": "1.0.1",
+  "version": "1.1.2",
   "base_game_version": "1.1.10",
   "install_order": 100,
   "conflict_policy": "merge",
@@ -12,36 +12,99 @@
       "res_path": "res://mods/ai_assist/main.gd",
       "src": "files/mods/ai_assist/main.gd",
       "kind": "add",
-      "bytes": 13031,
-      "sha256": "be4c351e8326a802b2c616a4e660617b761b010dcf6954fc28d124552bcc899f"
+      "bytes": 12601,
+      "sha256": "ae68b3a4c6d42ae68d3cb0cdab5165a0bf796297b0ff4eb0f9c68beda40491ff"
     },
     {
       "res_path": "res://mods/ai_assist/policy.gd",
       "src": "files/mods/ai_assist/policy.gd",
       "kind": "add",
-      "bytes": 7010,
-      "sha256": "c819c7d6a78ff0ef774ce0519d15d7e12bb2cad25e2f9957fa6583a94ef8738f"
+      "bytes": 10169,
+      "sha256": "b60c993d320d0ee4e1543cdf95b5da6ca38362db8e577d122abdfbd933009920"
     },
     {
       "res_path": "res://mods/ai_assist/frames.gd",
       "src": "files/mods/ai_assist/frames.gd",
       "kind": "add",
-      "bytes": 1636,
-      "sha256": "cf1161d1d7e5a55256e5effa7e0422ebe9331ecd265701a24184dc452cfabf3b"
+      "bytes": 3951,
+      "sha256": "38da8acd4c8995bf3fe7ea026b6f6abb7adbf4e9c8f4509c72c4fadef6a8546a"
     },
     {
       "res_path": "res://mods/ai_assist/steps.gd",
       "src": "files/mods/ai_assist/steps.gd",
       "kind": "add",
-      "bytes": 4009,
-      "sha256": "94b59a696802555707bcb09ab50e9bc3bba7a7ac9c3874abe109c49f4d9e1bab"
+      "bytes": 6304,
+      "sha256": "a4ab927db03b3dd66b8fc1f8b2e6a668f3a9becf4d14d8c0247b638827d13084"
     },
     {
       "res_path": "res://mods/ai_assist/ui.gd",
       "src": "files/mods/ai_assist/ui.gd",
       "kind": "add",
-      "bytes": 7826,
-      "sha256": "9913aa5b6b4621162d1b7eea58730f838d77f64352e71d993fe93035c6f29315"
+      "bytes": 5249,
+      "sha256": "2a5c5ca073e887462a9ed3db5751d25d0b5ab6b94822b240d5951e7f4db59f00"
+    },
+    {
+      "res_path": "res://mods/ai_assist/board.gd",
+      "src": "files/mods/ai_assist/board.gd",
+      "kind": "add",
+      "bytes": 5536,
+      "sha256": "6dc04b4179a87c243aee96d44aa9036f64afb261d415b1640046733760947c3d"
+    },
+    {
+      "res_path": "res://mods/ai_assist/cycle.gd",
+      "src": "files/mods/ai_assist/cycle.gd",
+      "kind": "add",
+      "bytes": 2660,
+      "sha256": "d8b9e2e180a349a1ce102e4038066aff7d6e1012b1df8d4204e8b784ac8d1205"
+    },
+    {
+      "res_path": "res://mods/ai_assist/arrange.gd",
+      "src": "files/mods/ai_assist/arrange.gd",
+      "kind": "add",
+      "bytes": 5775,
+      "sha256": "0c1e5c567d017da7ee8c69fbe20b6df40aa104e048d3b38c8664167db225b98e"
+    },
+    {
+      "res_path": "res://mods/ai_assist/launcher.gd",
+      "src": "files/mods/ai_assist/launcher.gd",
+      "kind": "add",
+      "bytes": 6431,
+      "sha256": "6df98435eb9682a2042fc4d2b0d5b03d7d4cff395073740738190c137adb862a"
+    },
+    {
+      "res_path": "res://mods/ai_assist/provider.gd",
+      "src": "files/mods/ai_assist/provider.gd",
+      "kind": "add",
+      "bytes": 3495,
+      "sha256": "8bbb459de81a9a1dce61c13283ddba48f7e08d13718a3dbc304f3f8c26caa46a"
+    },
+    {
+      "res_path": "res://mods/ai_assist/weight_store.gd",
+      "src": "files/mods/ai_assist/weight_store.gd",
+      "kind": "add",
+      "bytes": 11048,
+      "sha256": "deea8b92eecfe2963c1c3cd9f9ce26a8ee9a52ed919c0a9d5e0b3dbcf1884e5a"
+    },
+    {
+      "res_path": "res://mods/ai_assist/weight_download.gd",
+      "src": "files/mods/ai_assist/weight_download.gd",
+      "kind": "add",
+      "bytes": 6384,
+      "sha256": "e7dc492c02f03819c567ca4715e97f47249f43e175af76a0f7d6c660da8311cd"
+    },
+    {
+      "res_path": "res://mods/ai_assist/weight_panel.gd",
+      "src": "files/mods/ai_assist/weight_panel.gd",
+      "kind": "add",
+      "bytes": 13201,
+      "sha256": "53a4fe2f32ee6b6c61828dc3149f32580f8b1cb57fb53662207caa89afa760f3"
+    },
+    {
+      "res_path": "res://mods/ai_assist/runtime_install.gd",
+      "src": "files/mods/ai_assist/runtime_install.gd",
+      "kind": "add",
+      "bytes": 4213,
+      "sha256": "b479c4c9f50229f602a42c6509aed0764313bd6114febc019b02213415bf9744"
     }
   ]
 }
