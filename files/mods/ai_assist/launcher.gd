@@ -15,6 +15,79 @@ var sent = false
 var deadline = 0
 var next_poll = 0
 var closing = {}
+# 只在本局内存保留已验证的购物问答。停止仍退出进程，恢复只重建推理上下文。
+var journal = []
+var journal_bytes = 0
+var paused_at = ""
+var paused_model = ""
+var replay = -1
+var over_limit = false
+var recovering = false
+
+
+func forget():
+    journal.clear()
+    journal_bytes = 0
+    paused_at = ""
+    paused_model = ""
+    replay = -1
+    over_limit = false
+    recovering = false
+
+
+func interrupt(host,pause_shop):
+    var idle = host.sequence.queue.empty() and host.sequence.hand == null and host.settle == 0
+    idle = idle and host.mounts.pending == null and host.recipes.pending == null and host.arrangement == null
+    if idle and pause_shop and host.auto_play and not journal.empty() and not over_limit and host.layout_round == -1 and not host.cycle.waiting:
+        var state = host._snapshot()
+        if not state.empty() and not host.capture_pending and state.round == journal[0].round and host._unchanged():
+            paused_at = JSON.print(state).sha256_text()
+            paused_model = expected
+            replay = -1
+            recovering = false
+            return
+    forget()
+
+
+func check_pause(host):
+    if paused_at != "" and not host._unchanged():
+        forget()
+
+
+func stale(host):
+    if recovering:
+        forget()
+        end()
+    waiting = false
+    host._stale()
+
+
+func remember(host,response):
+    if response.phase != "shop" or response.actions[0].type == "store_all":
+        if response.phase != "layout":
+            forget()
+        return
+    var state = host.signature
+    if over_limit or (not journal.empty() and journal.back().state == state):
+        return
+    journal_bytes += state.to_utf8().size()
+    if journal.size() >= 128 or journal_bytes > 4194304:
+        forget()
+        over_limit = true
+        host.run.hint_tooltip = "本轮记录已满，暂停后将重新读取商店。"
+        return
+    journal.append({"state":state,"round":host.current.round,"action":JSON.print(response.actions)})
+
+
+func begin_request(host):
+    if paused_at != "" and paused_model == expected and paused_at == host.signature.sha256_text() and not journal.empty():
+        replay = 0
+        recovering = true
+        host.run.hint_tooltip = "正在恢复本轮购物记录…"
+    else:
+        forget()
+    paused_at = ""
+    paused_model = ""
 
 
 func engine():
@@ -114,6 +187,9 @@ func request(host):
         if issue != "":
             host._fail(issue)
             return
+        begin_request(host)
+    if not journal.empty() and journal[0].round != host.current.round:
+        forget()
     waiting = true
     sent = false
     next_poll = 0
@@ -136,6 +212,8 @@ func _read(path, limit):
 func _send(host):
     var payload = {"schema":"bpb.decision.v1","layout_schema":host.LAYOUT_SCHEMA,
         "request_id":host.ticket,"mode":"assist","state":host.current}
+    if replay >= 0:
+        payload.state = JSON.parse(journal[replay].state).result
     var raw = JSON.print(payload).to_utf8()
     var tmp = session.plus_file("request.tmp")
     var dest = session.plus_file("request.json")
@@ -172,8 +250,7 @@ func tick(host,now):
         host.run.hint_tooltip = ""
     if not sent:
         if not host._unchanged():
-            waiting = false
-            host._stale()
+            stale(host)
             return
         if not _send(host):
             host._fail("无法向本机模型提交盘面。")
@@ -193,8 +270,27 @@ func tick(host,now):
     if not matches(response) or not host._valid(response):
         host._fail("模型回复未通过校验，已停止自动。")
         return
+    if recovering and not host._unchanged():
+        stale(host)
+        return
+    if replay >= 0:
+        if response.get("phase") != "shop" or JSON.print(response.actions) != journal[replay].action:
+            host._fail("购物记录与模型决策不一致，已停止自动。")
+            return
+        replay += 1
+        if replay == journal.size():
+            replay = -1
+        host.counter += 1
+        host.ticket = "%d-%d" % [now,host.counter]
+        sent = false
+        waiting = true
+        next_poll = 0
+        return
     host.ticket = ""
     if not host._unchanged():
-        host._stale()
+        stale(host)
         return
+    recovering = false
     host._offer(response.actions,response)
+    if host.auto_play:
+        remember(host,response)

@@ -43,6 +43,18 @@ def _synthetic_fixture(root):
     (root / "Interface/ScrollbarTheme.tres").write_text(
         '[gd_resource type="Theme" format=2]\n[resource]\n', encoding="utf8"
     )
+    (root / "Interface/PatchNotes.tscn").write_text(
+        """[gd_scene format=2]
+[sub_resource type="GradientTexture" id=1]
+[node name="Root" type="Node2D"]
+[node name="Sheet" type="Sprite" parent="."]
+texture = SubResource( 1 )
+rotation = 1.5708
+[node name="Label4" type="Label" parent="."]
+custom_colors/font_color = Color( 0.24, 0.15, 0.11, 1 )
+""",
+        encoding="utf8",
+    )
     (root / "Interface/PopupMessage.tscn").write_text(
         """[gd_scene format=2]
 [ext_resource path="res://close.gd" type="Script" id=1]
@@ -96,6 +108,7 @@ def _private_theme(source: Path, root: Path):
         shutil.copyfile(source / relative, path)
 
     for name in [
+        "Interface/Options/OptionsSheet.png",
         "Interface/PopupBox.png",
         "Interface/CombatLog/CloseButton.png",
         "Interface/CombatLog/CloseButton_hovered.png",
@@ -147,6 +160,7 @@ def _private_theme(source: Path, root: Path):
                     line
                     for line in part.splitlines()
                     if not line.startswith(("script =", "translationKey ="))
+                    and (key != "Label4" or line.startswith(("[node ", "custom_colors/font_color =")))
                 )
             )
             if key in {"CloseButton", "CreditsButton"}:
@@ -157,6 +171,10 @@ def _private_theme(source: Path, root: Path):
 
     (root / "Interface/PopupMessage.tscn").write_text(
         selected("Interface/PopupMessage.tscn", [2, 3, 4], ["Sheet", "CloseButton"]),
+        encoding="utf8",
+    )
+    (root / "Interface/PatchNotes.tscn").write_text(
+        selected("Interface/PatchNotes.tscn", [4], ["Sheet", "Label4"]),
         encoding="utf8",
     )
     (root / "Options.tscn").write_text(

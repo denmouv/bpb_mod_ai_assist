@@ -2,6 +2,10 @@ extends CanvasLayer
 const PAGE = 5
 const WIDTH = 960
 const HEIGHT = 702
+var paper
+var ink
+var footer
+var fonts = {}
 var store = preload("res://mods/ai_assist/weight_store.gd").new()
 var host
 var modal
@@ -38,23 +42,28 @@ func setup(owner_mod):
     add_child(modal)
     sheet = Control.new()
     modal.add_child(sheet)
-    sheet.rect_size = Vector2(WIDTH,HEIGHT)
-    var paper = host.paper.duplicate(0)
+    var native = load("res://Interface/PatchNotes.tscn").instance()
+    ink = native.get_node("Label4").get_color("font_color")
+    paper = native.get_node("Sheet").duplicate(0)
     sheet.add_child(paper)
-    paper.rect_scale = Vector2.ONE
-    paper.show_behind_parent = false
-    paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    paper.set_anchors_and_margins_preset(Control.PRESET_WIDE)
-    paper.margin_left = -23
-    paper.margin_right = 23
-    paper.margin_top = -25
-    paper.margin_bottom = 25
+    native.free()
+    resize(HEIGHT)
     host.game.connect("menu_close", modal, "hide")
+
+
+func resize(height):
+    footer = height - 145
+    sheet.rect_size = Vector2(WIDTH,height)
+    paper.position = sheet.rect_size / 2 - Vector2(6,0)
+    var texture_size = paper.texture.get_size()
+    paper.scale = Vector2(height * 1.06 / texture_size.x, WIDTH * 1.08 / texture_size.y)
+    if modal.visible:
+        fit(get_viewport().get_visible_rect().size)
 
 
 func fit(screen):
     last_size = screen
-    var ratio = min(1.0,min(screen.x/(WIDTH+60.0),screen.y/(HEIGHT+60.0)))
+    var ratio = min(1.0,min(screen.x/(WIDTH+94.0),screen.y/(sheet.rect_size.y+46.0)))
     sheet.rect_scale = Vector2(ratio,ratio)
     modal.rect_size = sheet.rect_size * ratio
     modal.rect_position = ((screen-modal.rect_size)*0.5).floor()
@@ -87,9 +96,13 @@ func label(text,x,y,w,size=21,height=36):
     item.rect_size = Vector2(w,height)
     item.valign = Label.VALIGN_CENTER
     item.clip_text = true
-    var font = host._font(size)
+    if not fonts.has(size):
+        var face = host._font(size).duplicate()
+        face.outline_size = 0
+        fonts[size] = face
+    var font = fonts[size]
     item.add_font_override("font",font)
-    item.add_color_override("font_color",host.credits.get_color("font_color"))
+    item.add_color_override("font_color",ink)
     var shown = text
     if font.get_string_size(text).x > w-8:
         while shown.length() and font.get_string_size(shown + "…").x > w-8:
@@ -103,34 +116,24 @@ func label(text,x,y,w,size=21,height=36):
 
 
 func button(text,x,y,w,operation,sha="",disabled=false):
-    var item = Button.new()
+    var item = host.credits.duplicate(Node.DUPLICATE_SCRIPTS)
+    item.localized = false
+    item.translationKey = ""
     item.text = text
     item.name = operation+"_"+str(controls.size())
     item.set_meta("action",operation)
+    item.rect_pivot_offset = Vector2.ZERO
     item.rect_position = Vector2(x,y)
     item.rect_size = Vector2(w,44)
-    item.add_font_override("font",host._font(22))
-    var color = Color(0.31,0.16,0.08)
-    if operation in ["refresh","download","use","restore","confirm","prepare"]:
-        color = Color(0.15,0.33,0.24)
-    if operation == "delete" or (operation == "confirm" and confirm in ["delete","remove"]):
-        color = Color(0.52,0.17,0.10)
-    for key in ["normal","hover","pressed","disabled"]:
-        var box = StyleBoxFlat.new()
-        var opacity = {"normal":0.64,"hover":0.82,"pressed":0.95,"disabled":0.18}[key]
-        if key == "disabled" and operation in ["online","local"] and disabled:
-            opacity = 0.92
-        box.bg_color = Color(color.r,color.g,color.b,opacity)
-        box.set_corner_radius_all(6)
-        box.set_border_width_all(1)
-        box.border_color = Color(0.24,0.12,0.06,0.72)
-        item.add_stylebox_override(key,box)
-    item.add_stylebox_override("focus",host.credits.get_stylebox("focus"))
-    for key in ["font_color","font_color_hover","font_color_pressed","font_color_disabled"]:
-        item.add_color_override(key,host.credits.get_color(key))
+    item.add_font_override("font",host._font(25 if operation == "close" else 22))
+    for state in ["normal","hover","pressed","focus","disabled"]:
+        item.add_stylebox_override(state,host.credits.get_stylebox("focus"))
     item.disabled = disabled or (store.busy and operation != "close")
-    if not item.disabled:
-        item.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+    if disabled and operation in ["local","online"]:
+        item.add_color_override("font_color_disabled",host.credits.get_color("font_color_hover"))
+    elif item.disabled:
+        item.modulate.a = 0.52
+    item.mouse_default_cursor_shape = Control.CURSOR_ARROW if item.disabled else Control.CURSOR_POINTING_HAND
     item.connect("pressed",self,"clicked",[operation,sha])
     content.add_child(item)
     controls.append(item)
@@ -138,10 +141,12 @@ func button(text,x,y,w,operation,sha="",disabled=false):
 
 
 func line(y):
-    var bar = ColorRect.new()
+    var bar = TextureRect.new()
+    bar.texture = host.credits.get_parent().get_node("Divider1").texture
+    bar.expand = true
+    bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
     bar.rect_position = Vector2(46,y)
-    bar.rect_size = Vector2(WIDTH-92,2)
-    bar.color = Color(0.36,0.19,0.09,0.36)
+    bar.rect_size = Vector2(WIDTH-92,3)
     content.add_child(bar)
 
 
@@ -156,8 +161,14 @@ func refresh(message):
     content = Control.new()
     sheet.add_child(content)
     content.set_anchors_and_margins_preset(Control.PRESET_WIDE)
-    label("AI 辅助",48,31,180,31,50)
-    button("关闭",814,34,98,"close")
+    var count = store.catalog.size() if online else store.local.size()
+    if not online and not store.local.has(store.launcher.DEFAULT_SHA):
+        count += 1
+    var rows_needed = clamp(count,2,PAGE) if store.installed and confirm.empty() else PAGE
+    resize(HEIGHT - (PAGE-rows_needed)*76)
+    label("AI 辅助",57,31,180,34,50)
+    button("关闭",780,footer+59,126,"close")
+    line(94)
     if not store.installed:
         label("准备模型",360,232,240,29,54).align = Label.ALIGN_CENTER
         if not store.busy:
@@ -165,8 +176,7 @@ func refresh(message):
         status = label(message,54,303,852,21,42)
         status.align = Label.ALIGN_CENTER
         return
-    label("当前使用    " + store.display_name(store.current),238,36,558,22,45)
-    line(94)
+    label("当前使用    " + store.display_name(store.current),274,36,624,22,45)
     if confirm != "":
         confirmation()
         return
@@ -175,14 +185,14 @@ func refresh(message):
     button("导入权重",568,112,166,"import")
     button("刷新天梯",746,112,166,"refresh")
     rows()
-    line(557)
+    line(footer)
     var note = message if message != "" else store.problem
     if note.empty() and store.current == store.launcher.DEFAULT_SHA:
         note = "适用开局    收割者 · 惊喜袋（随机开局）"
     if note.empty() and store.current == store.RELIC_SHA:
         note = "适用开局    收割者 · 遗物箱"
-    status = label(note,48,565,862,19,40)
-    button("清理组件",48,620,146,"remove")
+    status = label(note,55,footer+8,862,19,40)
+    button("清理组件",48,footer+59,146,"remove")
 
 
 func rows():
@@ -197,20 +207,20 @@ func rows():
     var pages = max(1, int((keys.size()+PAGE-1)/PAGE))
     page = int(clamp(page,0,pages-1))
     if pages > 1:
-        button("上一页",270,620,142,"previous","",page == 0)
-        label("%d / %d" % [page+1,pages],425,620,110,21,44).align = Label.ALIGN_CENTER
-        button("下一页",548,620,142,"next","",page+1 == pages)
+        button("上一页",270,footer+59,142,"previous","",page == 0)
+        label("%d / %d" % [page+1,pages],425,footer+59,110,21,44).align = Label.ALIGN_CENTER
+        button("下一页",548,footer+59,142,"next","",page+1 == pages)
     if keys.empty():
-        label("点击「刷新天梯」查看可下载的权重。",90,321,780,23,52).align = Label.ALIGN_CENTER
+        label("点击「刷新天梯」查看可下载的权重。",90,218,780,23,52).align = Label.ALIGN_CENTER
     for i in range(page*PAGE, min(keys.size(), (page+1)*PAGE)):
         var sha = keys[i]
         displayed.append(sha)
         var y = 172 + (i%PAGE)*76
         if i%PAGE != 0:
             line(y-4)
-        label(store.display_name(sha),50,y,535,22,36).hint_tooltip = store.display_name(sha) + "  " + sha
+        label(store.display_name(sha),56,y,535,22,36).hint_tooltip = store.display_name(sha) + "  " + sha
         var size = "445 KiB（455,612 字节）" if store.local.get(sha,store.SIZE) == store.SIZE else "大小异常"
-        label(size + "     SHA256  "+sha.left(14)+"…",50,y+37,535,17,30).hint_tooltip = sha
+        label(size,56,y+37,535,17,30).hint_tooltip = sha
         if not store.local.has(sha):
             if sha == store.launcher.DEFAULT_SHA:
                 button("恢复",770,y+12,142,"restore",sha)
@@ -239,9 +249,9 @@ func confirmation():
         else:
             label("只删除下方摘要对应的本地文件。",52,318,853)
         label("SHA256  " + selected,52,399,855,18)
-    button("取消",522,562,158,"back")
+    button("取消",472,485,158,"back")
     var action = {"download":"确认下载","remove":"确认清理","delete":"确认删除"}
-    button(action[confirm],701,562,194,"confirm",selected)
+    button(action[confirm],661,485,194,"confirm",selected)
 
 
 func clicked(operation, sha):

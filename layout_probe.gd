@@ -41,6 +41,19 @@ func run(test,mod):
     if output != "":
         yield(VisualServer, "frame_post_draw")
         capture(test,output)
+    var notes = load("res://Interface/PatchNotes.tscn").instance()
+    test._check(panel.paper.texture == notes.get_node("Sheet").texture, "settings paper")
+    test._check(panel.sheet.rect_size.y < panel.HEIGHT, "compact local page")
+    test._check(panel.ink == notes.get_node("Label4").get_color("font_color"), "native ink")
+    for item in panel.controls:
+        if item is Button:
+            test._check(item.flat and not item.localized and item.translationKey.empty(), "native action")
+            test._check(item.get_stylebox("hover") == mod.credits.get_stylebox("focus"), "no custom fill")
+            if item.get_meta("action") == "local":
+                test._check(item.get_color("font_color_disabled") == mod.credits.get_color("font_color_hover"), "selected")
+        else:
+            test._check(item.get_font("font").outline_size == 0 and item.get_color("font_color") == panel.ink, "plain text")
+    notes.free()
     var original = store.launcher.DEFAULT_SHA
     var relic = "86ec9cda4a4a71d4898994084ea04458597dd5f87a86c2632c1e1753413a45ad"
     var random_name = "3w局收割者随机开"

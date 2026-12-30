@@ -1,4 +1,4 @@
-"""1.4.0 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
+"""1.4.1 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
 
 import io
 import json
@@ -28,7 +28,7 @@ def fake_engine(root):
         sha256=sha(PAYLOAD),
         size=len(PAYLOAD),
         name="p3-runtime.bin",
-        version="1.4.0",
+        version=pack.COMPONENT_VERSION,
         manifest=sha(MANIFEST),
         native=sha(ENGINE),
         weights=DEFAULT_SHA,
@@ -56,7 +56,7 @@ def test_package(tmp_path):
     with ZipFile(original) as z, ZipFile(runtime) as r:
         assert set(z.namelist()) == {*pack.MEMBERS, pack.PAYLOAD, "mod.json", "README.md"}
         spec = json.loads(z.read("mod.json"))
-        assert spec["version"] == lock["version"] == "1.4.0"
+        assert spec["version"] == lock["version"] == "1.4.1"
         assert z.read(pack.PAYLOAD) == PAYLOAD
         assert len(r.namelist()) == len(spec["files"])
         for entry in spec["files"]:

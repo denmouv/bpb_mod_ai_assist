@@ -27,7 +27,7 @@ func get_status():
 
 
 func request(method, path, headers):
-    if method != HTTPClient.METHOD_GET or headers != ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.4.0"]:
+    if method != HTTPClient.METHOD_GET or headers != ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.4.1"]:
         return FAILED
     var fixture = Engine.get_main_loop().root.get_node("WeightFixture")
     fixture.urls.append("https://" + domain + path)

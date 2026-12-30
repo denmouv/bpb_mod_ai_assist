@@ -161,7 +161,9 @@ class Worker:
             candidates=10,
             actions=[dict(type="combat", probability=1)],
         )
-        if not state["board"]:
+        if (self.root / "resume-test").exists():
+            result.update(phase="shop", actions=[dict(type="reroll", probability=1)])
+        elif not state["board"]:
             bag, item = [
                 {key: row[key] for key in ("index", "uid", "gid")} for row in state["storage"]
             ]

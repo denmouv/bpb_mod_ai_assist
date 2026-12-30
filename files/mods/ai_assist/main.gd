@@ -28,12 +28,12 @@ var phase = ""
 
 func _input(event):
     if auto_play and event.is_pressed() and not event.is_echo() and not _strip_event(event):
-        _close()
+        _close(true)
 
 
 func _notification(what):
-    if what == NOTIFICATION_WM_FOCUS_OUT and active and is_instance_valid(popup):
-        _close()
+    if what == NOTIFICATION_WM_FOCUS_OUT and auto_play and active and is_instance_valid(popup):
+        _close(true)
 
 
 func _sync_strip():
@@ -136,7 +136,7 @@ func _offer(actions, decision):
 
 func _toggle_auto():
     if auto_play:
-        _close()
+        _close(true)
         return
     if not _available() or arrangement != null or (is_instance_valid(weight_panel) and weight_panel.store.busy):
         return
@@ -161,7 +161,8 @@ func _ready_to_fight():
     return mounts.pending==null and recipes.verified(self,current) and mounts.complete(current)
 
 
-func _stop():
+func _stop(pause_shop):
+    launcher.interrupt(self,pause_shop and not preparing)
     mounts.pending = null
     recipes.clear()
     sequence.cancel(game)
@@ -169,6 +170,7 @@ func _stop():
         # 不在阻塞、玩家拖拽或已离开本店后排队执行切层。
         if not steps.change_layer(self,manual_layer):
             push_warning("AI 辅助：当前无法交还原编辑层，请手动切层。")
+    launcher.check_pause(self)
     manual_layer = -1
     snapshot_since = 0
     layout_assets = {}
@@ -349,10 +351,10 @@ func _fail(message):
     push_warning("AI 辅助：" + message)
 
 
-func _close():
+func _close(pause_shop = false):
     if not is_instance_valid(popup):
         return
-    _stop()
+    _stop(pause_shop)
     _cancel()
     _sync_strip()
 
