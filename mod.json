@@ -2,7 +2,7 @@
   "schema": "bpb.modpack.v1",
   "id": "ai_assist",
   "label": "AI 辅助",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "base_game_version": "1.1.10",
   "install_order": 100,
   "conflict_policy": "merge",
@@ -12,15 +12,15 @@
       "res_path": "res://mods/ai_assist/main.gd",
       "src": "files/mods/ai_assist/main.gd",
       "kind": "add",
-      "bytes": 10687,
-      "sha256": "8de0cc6b308af862d735fff084ae43c348d06d7dc3b79787ad5a5eab4aa22022"
+      "bytes": 12387,
+      "sha256": "a43521a3e7d5b811ac1d2f33dfa84bfe37dce1ab57101c3c35692525ed449758"
     },
     {
       "res_path": "res://mods/ai_assist/policy.gd",
       "src": "files/mods/ai_assist/policy.gd",
       "kind": "add",
-      "bytes": 10169,
-      "sha256": "b60c993d320d0ee4e1543cdf95b5da6ca38362db8e577d122abdfbd933009920"
+      "bytes": 10588,
+      "sha256": "24136b1b002d267704b66b0e42dbf81dec01722c9aaf56b9cbba589d3d3d19cb"
     },
     {
       "res_path": "res://mods/ai_assist/frames.gd",
@@ -33,8 +33,15 @@
       "res_path": "res://mods/ai_assist/steps.gd",
       "src": "files/mods/ai_assist/steps.gd",
       "kind": "add",
-      "bytes": 6304,
-      "sha256": "a4ab927db03b3dd66b8fc1f8b2e6a668f3a9becf4d14d8c0247b638827d13084"
+      "bytes": 5329,
+      "sha256": "862d29b74573d83d32f61b385f74d4d6256afed9a47785f8ef6deecb6150b041"
+    },
+    {
+      "res_path": "res://mods/ai_assist/interactions.gd",
+      "src": "files/mods/ai_assist/interactions.gd",
+      "kind": "add",
+      "bytes": 11591,
+      "sha256": "377c980ec8f7e1a0bff86fe4a4c8e6fe254af0a57b75f5ea5bd2086407260962"
     },
     {
       "res_path": "res://mods/ai_assist/ui.gd",
@@ -47,50 +54,50 @@
       "res_path": "res://mods/ai_assist/board.gd",
       "src": "files/mods/ai_assist/board.gd",
       "kind": "add",
-      "bytes": 5536,
-      "sha256": "6dc04b4179a87c243aee96d44aa9036f64afb261d415b1640046733760947c3d"
+      "bytes": 8225,
+      "sha256": "daf9d54c2fae162eab0d6e1850c0aa64ff787ccc89a347db7f2dffad71e85207"
     },
     {
       "res_path": "res://mods/ai_assist/cycle.gd",
       "src": "files/mods/ai_assist/cycle.gd",
       "kind": "add",
-      "bytes": 2168,
-      "sha256": "b8c006d89ac84590ad5a93b90bb2d67bda83745c90d8a4e4c9bd3d54608e5a96"
+      "bytes": 2174,
+      "sha256": "afb08b39a526e5c8efd4cfbd7840408895a2288a331043925ad7e5e2aca8c4f4"
     },
     {
       "res_path": "res://mods/ai_assist/arrange.gd",
       "src": "files/mods/ai_assist/arrange.gd",
       "kind": "add",
-      "bytes": 5775,
-      "sha256": "0c1e5c567d017da7ee8c69fbe20b6df40aa104e048d3b38c8664167db225b98e"
+      "bytes": 5796,
+      "sha256": "5db308f36fa819163e631925d8630064c154892f0fda4d0dad870be2c3bb268e"
     },
     {
       "res_path": "res://mods/ai_assist/launcher.gd",
       "src": "files/mods/ai_assist/launcher.gd",
       "kind": "add",
-      "bytes": 6975,
-      "sha256": "8af3baf2d51d4f5e9645003d6a232b36b4773f5466a8af100fccc5a14cba2134"
+      "bytes": 6960,
+      "sha256": "ca654c3dee67581918098fc5d9a632c82eb2bb8c50302cfe6fdfd165b70bf5c4"
     },
     {
       "res_path": "res://mods/ai_assist/weight_store.gd",
       "src": "files/mods/ai_assist/weight_store.gd",
       "kind": "add",
-      "bytes": 12803,
-      "sha256": "1d5d41ebdc489b16d604019609a30eb0e79dce4dc2dcb5df50b05961d8587d63"
+      "bytes": 13566,
+      "sha256": "37c7e89203cce34aceed15a0777958efa66cbd31abf566c6a50dc30078182f50"
     },
     {
       "res_path": "res://mods/ai_assist/weight_download.gd",
       "src": "files/mods/ai_assist/weight_download.gd",
       "kind": "add",
       "bytes": 5797,
-      "sha256": "efd84cca0f84d5f637effffd7c3dd46f251e6205a34be5b953e8326be6f63fcc"
+      "sha256": "3a6efb350b52d0d4619f9a71026574b05699436e5f072687c84f4447c9346a46"
     },
     {
       "res_path": "res://mods/ai_assist/weight_panel.gd",
       "src": "files/mods/ai_assist/weight_panel.gd",
       "kind": "add",
-      "bytes": 11953,
-      "sha256": "5f1d876893eb5844f480d03c17c71d839ce0c73e47f8acdf33bcce466600a9b1"
+      "bytes": 11469,
+      "sha256": "f1d904aac9ec41fbdcb006b4e795b9427d9573d56774523d9e2b0259a0234c32"
     },
     {
       "res_path": "res://mods/ai_assist/runtime_install.gd",

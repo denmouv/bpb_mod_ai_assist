@@ -1,12 +1,16 @@
 extends "res://mods/ai_assist/ui.gd"
+const Policy = preload("res://mods/ai_assist/policy.gd")
 const Steps = preload("res://mods/ai_assist/steps.gd")
 var steps = Steps.new()
 var signature = ""
 var objects = []
+var capture_pending = false
+onready var rules = get_node("/root/CustomRules")
 
 
 func _available():
-    return active and game.isShopActive() and not combat.visible and game.draggedItem == null and not game.isMenuOpen() and not game.canCancelSwitch and not blocker.isActive() and not game.replacementPending and game.inventoryEditMode == 0 and not steps.pulling(game.rerollRope)
+    return (active and not combat.visible and game.draggedItem == null and
+        game.inventoryEditMode in [0,1,2] and steps.editable(self))
 
 
 func _item(item):
@@ -37,6 +41,33 @@ func _pairs(cells):
         pairs.append([int(cell.x), int(cell.y)])
     return pairs
 
+func _earlier(a,b):
+    return a.get_instance_id() < b.get_instance_id()
+
+
+func _roots():
+    # 数组顺序会随浮动仓库和切层改变。按区、数值 UID 固定物理索引。
+    var field = game.PLAYER.INVENTORY.getItems().duplicate()
+    var stock = game.STORAGEBOX.getItems().duplicate()
+    for item in field + stock:
+        if not is_instance_valid(item):
+            return []
+    field.sort_custom(self,"_earlier")
+    stock.sort_custom(self,"_earlier")
+    return field + stock
+
+
+func _reachable(item):
+    # 换层会切换 pickingEnabled。跨层公布的是可达性，真正拿起前再查 canBePicked。
+    if not item.is_visible_in_tree() or item.fusing or item.isMovingBack() or item.draggingParent != null:
+        return false
+    if item.placed and item.isBag() and rules.getCannotPickBags():
+        return false
+    if game.inventoryEditMode in [0,steps.layer(item)]:
+        return item.isPickingPossible() and (item.focus or item.canGainFocus())
+    return true
+
+
 func _snapshot():
     if not _available():
         return {}
@@ -44,6 +75,10 @@ func _snapshot():
         "reroll_cost": shop.getRerollCost(), "choose_one": shop.chooseOneShop,
         "can_combat": game.isSwitchToCombatPossible() and game.startCombatButton.enabled and not shop.chooseOneShop, "trade_active": game.SELLBOX.tradeNode.isTradeActive(),
         "shop": [], "board": [], "storage": []}
+    capture_pending = false
+    state.layer = game.inventoryEditMode
+    state.can_finish = state.can_combat
+    state.can_combat = state.can_finish and state.layer == 0
     state.loadout = game.curLoadout
     state.mode = game.curMode
     state.wins = game.wins
@@ -52,35 +87,66 @@ func _snapshot():
     state.survival = game.survivalMode
     state.can_reroll = steps.can_pull(game, shop, util)
     var trade = game.SELLBOX.tradeNode
+    if state.trade_active and (not is_instance_valid(trade.wantItem) or not is_instance_valid(trade.giveItem)):
+        return {}
     state.want = trade.wantItem.getIndex() if state.trade_active else null
     state.give = trade.giveItem.getIndex() if state.trade_active else null
     state.give_data = trade.getTradeGiveData() if state.trade_active else null
     state.rerolls = shop.rerollsThisRound
     state.health = game.PLAYER.getBaseMaxHealth()
     state.base_stamina = game.PLAYER.getBaseMaxStamina()
-    var owned = []
-    for item in game.PLAYER.INVENTORY.getItems() + game.STORAGEBOX.getItems():
-        if not is_instance_valid(item):
+    var owned = _roots()
+    var field = game.PLAYER.INVENTORY.getItems()
+    if owned.size() != field.size() + game.STORAGEBOX.getItems().size():
+        return {}
+    var needs_store = state.layer != 0 or not field.empty()
+    var can_clear = true
+    var seen = {}
+    for item in owned:
+        if item.placed != (item in field) or seen.has(item):
             return {}
-        if not item.placed and not item.visible and not steps.has_grid_items(game):
-            continue
+        seen[item] = true
         var row = _item(item)
-        row.index = owned.size()
-        owned.append(item)
-        row.tradable = state.trade_active and trade.isTradable(item)
+        row.index = state.board.size()+state.storage.size()
+        var reachable = _reachable(item)
+        var restricted = item.isBag() and item.placed and rules.getCannotPickBags()
+        capture_pending = capture_pending or (not reachable and not restricted)
         row.locked = item.isLocked()
+        row.can_lock = reachable and (not row.bag or item.canLockBag())
+        row.can_place = reachable and not item.placed
+        row.can_store = reachable and item.placed
+        var sellable = reachable and not row.locked and item.canBeSold()
+        var sought = state.trade_active and trade.isTradable(item)
+        row.tradable = sellable and sought
+        row.can_sell = sellable and not sought
         row.sell_price = item.getSellPrice()
         row.gems = []
         row.gems_ids = []
         row.gems_uids = []
-        for gem in item.getGems():
-            row.gems_ids.append(gem.getIndex() if is_instance_valid(gem) else null)
-            row.gems_uids.append(str(gem.get_instance_id()) if is_instance_valid(gem) else null)
-        for gem in item.getGemsNoNull():
-            row.gems.append(gem.getName())
+        row.can_socket = reachable and row.gem
+        row.can_unsocket = false
+        for slot in item.sockets:
+            var gem = slot.getGem()
+            if gem == null:
+                row.gems_ids.append(null)
+                row.gems_uids.append(null)
+                row.can_socket = row.can_socket or (reachable and slot.isAvailable())
+            else:
+                if not is_instance_valid(gem) or seen.has(gem):
+                    return {}
+                seen[gem] = true
+                row.gems_ids.append(gem.getIndex())
+                row.gems_uids.append(str(gem.get_instance_id()))
+                row.gems.append(gem.getName())
+                needs_store = true
+                var removable = slot.isAvailable() and _reachable(gem)
+                row.can_unsocket = row.can_unsocket or removable
+                can_clear = can_clear and removable
+                capture_pending = capture_pending or not removable
         if item.placed:
             if item.occupiedCells.empty():
                 return {}
+            can_clear = can_clear and row.can_store
             var pos = item.getTopLeftCell()
             row.x = int(pos.x)
             row.y = int(pos.y)
@@ -89,17 +155,25 @@ func _snapshot():
             state.board.append(row)
         else:
             state.storage.append(row)
+    state.can_store_all = needs_store and can_clear
     for slot in range(shop.slots.size()):
         var offer = shop.slots[slot]
-        if offer.bought or not is_instance_valid(offer.item) or offer.item in owned:
+        if offer.bought or offer.item == null:
             continue
+        if not is_instance_valid(offer.item) or seen.has(offer.item):
+            return {}
+        seen[offer.item] = true
         var row = _item(offer.item)
         row.slot = slot
         row.can_freeze = offer.canPlayerReserve()
-        row.price = offer.item.getSalePrice() if offer.onSale else offer.item.getPrice()
-        if offer.free:
-            row.price = 0
-        row.buyable = row.price <= state.gold and offer.item.isPickingPossible()
+        # ShopOffer.buy 实际扣的是已保存的报价，包括免费和活动减价。
+        row.price = steps.price(offer)
+        if row.price < 0:
+            return {}
+        row.buyable = row.price <= state.gold and offer.item.affordable and _reachable(offer.item)
+        if row.price <= state.gold and not row.buyable:
+            capture_pending = true
+        row.can_place = row.buyable and not row.gid in Policy.REPLACED_ON_DROP
         row.sale = offer.onSale
         row.reserved = offer.reserved
         state.shop.append(row)
@@ -107,14 +181,9 @@ func _snapshot():
 
 
 func _identity():
-    # 本机 P3 需要跨步识别同款物品。
     var ids = []
-    for item in game.PLAYER.INVENTORY.getItems() + game.STORAGEBOX.getItems():
-        if is_instance_valid(item) and (item.placed or item.visible or steps.has_grid_items(game)):
-            ids.append(item.get_instance_id())
-    for offer in shop.slots:
-        if not offer.bought and is_instance_valid(offer.item):
-            ids.append(offer.item.get_instance_id())
+    for item in _roots():
+        ids.append(item.get_instance_id())
     return ids
 
 

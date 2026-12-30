@@ -47,7 +47,7 @@ func transient(host):
     var game = host.game
     return (game.state == game.State.Shop and not game.isMenuOpen()
         and game.draggedItem == null and not host.steps.pulling(game.rerollRope)
-        and not game.canCancelSwitch and game.inventoryEditMode == 0)
+        and not game.canCancelSwitch and game.inventoryEditMode in [0,1,2])
 
 
 func result_event(host):

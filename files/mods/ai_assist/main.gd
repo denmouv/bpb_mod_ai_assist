@@ -1,5 +1,4 @@
 extends "res://mods/ai_assist/board.gd"
-const Policy = preload("res://mods/ai_assist/policy.gd")
 const Cycle = preload("res://mods/ai_assist/cycle.gd")
 const Arrange = preload("res://mods/ai_assist/arrange.gd")
 const LAYOUT_SCHEMA = "bpb.arrange.v1"
@@ -7,6 +6,10 @@ var policy = Policy.new()
 var cycle = Cycle.new()
 var arranger = Arrange.new()
 var arrangement = null
+var sequence = preload("res://mods/ai_assist/interactions.gd").new()
+var manual_layer = -1
+var snapshot_since = 0
+var layout_assets = {}
 var preparing = false
 var weight_panel
 var counter = 0
@@ -51,6 +54,19 @@ func _process(_delta):
     _sync_strip()
     var now = OS.get_ticks_msec()
     launcher.maintain(now)
+    if not sequence.queue.empty():
+        var result = sequence.tick(self,now)
+        if result == "error":
+            _fail(sequence.error)
+        elif result == "done":
+            if sequence.rollback:
+                var old = sequence.before
+                _close()
+                arrangement = {"before": old, "mode":"rollback", "earliest":now+100, "deadline":now+4000}
+                _sync_strip()
+            else:
+                settle = now+550
+        return
     if arrangement != null:
         _verify_arrangement(now)
         return
@@ -100,9 +116,16 @@ func _process(_delta):
 func _read():
     _cancel()
     current = _snapshot()
-    if current.empty():
-        _stale()
+    if current.empty() or capture_pending:
+        var now = OS.get_ticks_msec()
+        if snapshot_since == 0:
+            snapshot_since = now
+        if now-snapshot_since >= 5000:
+            _fail("物品、报价或编辑层尚未就绪，请检查商店。")
+        else:
+            settle = now+150
         return false
+    snapshot_since = 0
     signature = JSON.print(current)
     objects = _identity()
     return true
@@ -115,8 +138,14 @@ func _offer(actions, decision):
         return
     choices = visible
     phase = decision.get("phase", "")
+    if phase == "entry" and (not choices[0].type in ["store_all","lock"] or (choices[0].type == "lock" and not policy.target(current,choices[0]).locked)):
+        _fail("进店整理指令不符。")
+        return
     if (phase == "layout") != (choices.size() == 1 and choices[0].type == "arrange") or (phase == "layout" and decision.get("confidence") != null):
         _fail("整盘摆放协议不符。")
+        return
+    if (phase == "combat") != (choices[0].type == "combat") or (phase == "combat" and not _ready_to_fight()):
+        _fail("尚未核验本轮整盘结果，未开战。")
         return
     var marks = policy.marks(current, decision)
     if marks == null:
@@ -134,6 +163,7 @@ func _toggle_auto():
         return
     if not _available() or arrangement != null or (is_instance_valid(weight_panel) and weight_panel.store.busy):
         return
+    manual_layer = game.inventoryEditMode
     auto_play = true
     _sync_strip()
     _panel()
@@ -150,7 +180,20 @@ func _schedule():
     next_step = OS.get_ticks_msec() + int(duration * 1000)
 
 
+func _ready_to_fight():
+    return (layout_round == current.round and current.layer == 0 and not layout_assets.empty()
+        and arranger.verified(policy,layout_assets.before,layout_assets.plan,current))
+
+
 func _stop():
+    sequence.cancel(game)
+    if auto_play and manual_layer >= 0 and game.inventoryEditMode != manual_layer:
+        # 不在阻塞、玩家拖拽或已离开本店后排队执行切层。
+        if not steps.change_layer(self,manual_layer):
+            push_warning("AI 辅助：当前无法交还原编辑层，请手动切层。")
+    manual_layer = -1
+    snapshot_since = 0
+    layout_assets = {}
     auto_play = false
     run.hint_tooltip = ""
     preparing = false
@@ -173,35 +216,25 @@ func _execute():
     if choice.type == "arrange":
         _execute_arrangement(choice)
         return
-    if choice.type == "store_all" and get_node("/root/CustomRules").getCannotPickBags():
-        _fail("当前规则禁止移动背包。")
+    if choice.type == "combat" and (phase != "combat" or not _ready_to_fight()):
+        _fail("整盘状态已变化，未开战。")
         return
-    if is_instance_valid(game.gridStorage) and game.gridStorage.visible:
-        game.gridStorage.close()
-    var item = _node(choice)
-    # 入库时可能有两段移动动画，等游戏允许拾取同一件物品。
-    if choice.has("index") and is_instance_valid(item) and not item.isPickingPossible():
-        var now = OS.get_ticks_msec()
-        if pending_since == 0:
-            pending_since = now
-        if now - pending_since < 4000:
-            next_step = now + 100
-            return
-        _fail("物品暂时无法拿起。")
-        return
-    var receiver = _node({"index":choice.host}) if choice.type == "socket" else null
     _cancel()
-    if not steps.apply(game, shop, choice, item, util, receiver):
-        _fail("游戏拒绝操作，请手动检查盘面。")
-        return
     next_step = 0
-    if choice.type == "combat":
-        cycle.enter(self)
+    if choice.type in ["combat","reroll","freeze"]:
+        if not steps.button(game,shop,choice,util):
+            _fail("游戏拒绝操作，请手动检查盘面。")
+            return
+        if choice.type == "combat":
+            manual_layer = 0
+            layout_round = -1
+            layout_assets = {}
+            cycle.enter(self)
+            return
+        settle = OS.get_ticks_msec() + (800 if choice.type == "reroll" else 100)
         return
-    var pause_ms = 100 if choice.type in ["place", "lock", "freeze"] else 550
-    if choice.type in ["reroll", "store_all"]:
-        pause_ms = 800
-    settle = OS.get_ticks_msec() + pause_ms
+    if not sequence.begin(self,choice):
+        _fail("操作目标已改变，请重新检查。")
 
 
 func _execute_arrangement(choice):
@@ -239,7 +272,10 @@ func _execute_arrangement(choice):
 func _stop_arrangement(before, plan):
     # Hard failure never continues to combat. Only a known unchanged asset
     # set can use native return-to-storage; hidden engine state is not rolled back.
+    arrangement = null
     var returned = arranger.return_to_storage(self, before)
+    if returned and not sequence.queue.empty():
+        return
     _close()
     if not returned:
         run.hint_tooltip = "整盘摆放未通过，已停止自动；请检查实际盘面。"
@@ -266,6 +302,7 @@ func _verify_arrangement(now):
         return
     if arranger.verified(policy, witness.before, witness.plan, after):
         layout_round = after.round
+        layout_assets = witness
         arrangement = null
         if auto_play:
             _request()
@@ -284,6 +321,10 @@ func _stale():
 
 
 func _request():
+    if auto_play and is_instance_valid(game.gridStorage) and game.gridStorage.visible:
+        game.gridStorage.close()
+        settle = OS.get_ticks_msec()+200
+        return
     if not auto_play or not _read():
         return
     counter += 1

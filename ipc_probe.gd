@@ -49,12 +49,15 @@ func run(test,mod):
     var state = mod._snapshot()
     var gem = state.storage[0]
     gem.gem = true
+    gem.can_socket = true
     var action = {"type":"socket","index":1,"host":0,"socket":0,"probability":1}
     test._check(mod.policy._legal(state, action), "socket empty slot")
     state.board[0].gems_ids[0] = 31
+    state.board[0].can_unsocket = true
     test._check(not mod.policy._legal(state, action), "cannot replace gem")
     test._check(mod.policy._legal(state, {"type":"unsocket","index":0,"socket":0,"probability":1}), "unsocket filled slot")
     state.trade_active = true
     gem.tradable = true
+    gem.can_sell = false
     test._check(mod.policy._legal(state, {"type":"trade","index":1,"probability":1}), "explicit trade")
     test._check(not mod.policy._legal(state, {"type":"sell","index":1,"probability":1}), "cannot sell a trading target by accident")

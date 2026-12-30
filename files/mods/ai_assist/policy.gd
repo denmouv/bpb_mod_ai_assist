@@ -38,8 +38,12 @@ func cells(shape, x, y, rot):
     return points
 
 
-func _room(state, row):
+func _room(state, row, separate = false):
     var room = {}
+    if separate and not row.bag:
+        for y in range(7):
+            for x in range(9):
+                room[Vector2(x,y)] = true
     for item in state.board:
         if item.get("index") == row.get("index"):
             continue
@@ -76,9 +80,9 @@ func _legal(state, action):
     if kind == "arrange":
         return p == 1 and action.size() == 3 and arrangement(state, action.get("plan"))
     if kind == "store_all":
-        return action.size() == 2 and not state.board.empty() and state.has("rerolls")
+        return action.size() == 2 and state.can_store_all
     if kind == "combat":
-        return action.size() == 2 and state.can_combat and not state.choose_one
+        return action.size() == 2 and state.layer == 0 and state.can_combat and not state.choose_one
     if kind == "reroll":
         return action.size() == 2 and state.can_reroll
     if kind in ["buy", "freeze"]:
@@ -95,29 +99,32 @@ func _legal(state, action):
                 return false
             if action.size() == 3:
                 return true
+            if not row.can_place:
+                return false
         "freeze":
             return action.size() == 3 and not state.choose_one and row.can_freeze
         "lock":
-            return action.size() == 3 and not row.bag
+            return action.size() == 3 and row.can_lock
         "sell", "trade":
-            return action.size() == 3 and not row.bag and not row.locked and row.tradable == (kind == "trade")
+            return (action.size() == 3 and not row.locked and (not row.has("cells") or row.can_store)
+                and (row.tradable and state.trade_active if kind == "trade" else row.can_sell and not row.tradable))
         "socket":
-            if action.size() != 5 or not row.gem or not _int_in(action.get("host"), state.storage.size() + state.board.size()) or action.host == action.index:
+            if action.size() != 5 or not row.gem or not row.can_socket or not _int_in(action.get("host"), state.storage.size() + state.board.size()) or action.host == action.index:
                 return false
             var receiver = (state.board + state.storage)[int(action.host)]
-            return _int_in(action.get("socket"), receiver.gems_ids.size()) and receiver.gems_ids[int(action.socket)] == null
+            return receiver.can_socket and _int_in(action.get("socket"), receiver.gems_ids.size()) and receiver.gems_ids[int(action.socket)] == null
         "unsocket":
-            return action.size() == 4 and _int_in(action.get("socket"), row.gems_ids.size()) and row.gems_ids[int(action.socket)] != null
+            return action.size() == 4 and row.can_unsocket and _int_in(action.get("socket"), row.gems_ids.size()) and row.gems_ids[int(action.socket)] != null
         "store":
-            return action.size() == 3 and not row.bag and row.has("cells")
+            return action.size() == 3 and row.can_store and row.has("cells")
         "place":
-            if row.bag and row.has("cells"):
+            if not row.can_place or row.has("cells"):
                 return false
     if action.size() != 6 or not _int_in(action.get("x"), 9) or not _int_in(action.get("y"), 7):
         return false
     if not _int_in(action.get("rot"), 271) or not action.rot in [0, 90, 180, 270]:
         return false
-    return _fits(row, _room(state, row), action.x, action.y, action.rot)
+    return _fits(row, _room(state, row, true), action.x, action.y, action.rot)
 
 
 # The action is one complete target, not a distribution over independent poses.
@@ -125,7 +132,7 @@ func _legal(state, action):
 func arrangement(state, plan):
     if typeof(plan) != TYPE_DICTIONARY or plan.size() != 4 or plan.get("schema") != "bpb.arrange.v1":
         return false
-    if plan.get("round") != state.round or not state.board.empty() or state.choose_one or not state.has("rerolls"):
+    if state.layer != 0 or plan.get("round") != state.round or not state.board.empty() or state.choose_one or not state.has("rerolls"):
         return false
     if typeof(plan.get("placements")) != TYPE_ARRAY or typeof(plan.get("storage")) != TYPE_ARRAY:
         return false

@@ -22,6 +22,13 @@ func geometry(test,panel,multi,screen):
     test._check(pages == (2 if multi else 0), "pagination only when required")
 
 
+func visible_text(panel,text):
+    for control in panel.controls:
+        if control.text == text:
+            return true
+    return false
+
+
 func run(test,mod):
     var panel = mod.weight_panel
     var store = panel.store
@@ -35,6 +42,11 @@ func run(test,mod):
         yield(VisualServer, "frame_post_draw")
         capture(test,output)
     var original = store.launcher.DEFAULT_SHA
+    var relic = "86ec9cda4a4a71d4898994084ea04458597dd5f87a86c2632c1e1753413a45ad"
+    var random_name = "3w局收割者随机开"
+    var relic_name = "收割者遗物箱开"
+    test._check(visible_text(panel,random_name) and visible_text(panel,"当前使用    "+random_name),"default name and selection")
+    test._check(store.display_name(original,"旧文件名") == random_name and store.display_name(relic,"改名") == relic_name,"import names follow digest")
     var demo = {"name":"测试","version":"G432","bytes":store.SIZE,"bot_id":2,"sha256":original,
         "url":"https://github.com/example/weights/releases/download/v1/test.npz"}
     var records = [demo,demo]
@@ -45,11 +57,16 @@ func run(test,mod):
         info.version = "G%d" % (450+i)
         info.bot_id = 10+i
         info.sha256 = ("test-%d" % i).sha256_text()
+        if i == 0:
+            info.sha256 = relic
+        elif i == 1:
+            info.version = "G432"
         records.append(info)
         if i%2 == 0:
             store.local[info.sha256] = store.SIZE
     store.catalog = store.decode({"schema":"bpb.weights.v1","weights":records})
-    test._check(store.catalog.size() == names.size()+1 and panel.title(original)=="A2A P3 · G432","one entry for same digest")
+    test._check(store.catalog.size() == names.size()+1 and store.display_name(original)==random_name,"one entry for same digest")
+    test._check(store.display_name(records[3].sha256)=="灰羽 · G432","third-party version is not an identity")
     store.fetch(original)
     test._check(not store.busy,"never downloads a cached G432")
     for tab in ["local","online"]:
@@ -59,11 +76,34 @@ func run(test,mod):
             for screen in [Vector2(854,480),Vector2(1280,720),Vector2(1920,1080),Vector2(2560,1440)]:
                 geometry(test,panel,true,screen)
             panel.fit(Vector2(1920,1080))
+            if panel.page == 0:
+                test._check(visible_text(panel,random_name),"full default name on "+tab)
+                if tab == "online":
+                    test._check(visible_text(panel,relic_name),"full relic name on ladder")
             if output != "" and panel.page == 0:
                 yield(VisualServer,"frame_post_draw")
                 capture(test,output.get_basename()+"-"+tab+".png")
             panel.clicked(direction,"")
         test._check(panel.page == 0,"return to first page")
+    store.current = relic
+    panel.clicked("local","")
+    yield(test,"idle_frame")
+    test._check(visible_text(panel,relic_name) and visible_text(panel,"当前使用    "+relic_name),"relic selection and local name")
+    test._check("遗物箱" in panel.status.text,"relic opening")
+    geometry(test,panel,true,Vector2(854,480))
+    store.current = original
+    panel.clicked("delete",relic)
+    yield(test,"idle_frame")
+    test._check(visible_text(panel,relic_name),"relic name on delete confirmation")
+    geometry(test,panel,false,Vector2(854,480))
+    panel.clicked("back","")
+    store.local.erase(relic)
+    panel.clicked("online","")
+    panel.clicked("download",relic)
+    yield(test,"idle_frame")
+    test._check(visible_text(panel,relic_name),"relic name on download confirmation")
+    geometry(test,panel,false,Vector2(854,480))
+    panel.clicked("back","")
     panel.clicked("download",records[3].sha256)
     yield(test,"idle_frame")
     geometry(test,panel,false,Vector2(1280,720))

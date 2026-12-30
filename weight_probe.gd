@@ -24,6 +24,7 @@ func run(test, mod):
     var panel = mod.weight_panel
     var store = panel.store
     var original = mod.launcher.DEFAULT_SHA
+    test._check(store.installed and store.prepared and not store.busy, "reuse verified 1.2.0 components")
     test._check(panel.modal.visible and store.current == original and urls.empty(), "only explicit refresh goes online")
     var row = {"bot_id":1, "name":"霜火", "version":"2026.12.30", "url":SOURCE, "bytes":455612, "sha256":sha}
     var doc = {"schema":"bpb.weights.v1","weights":[row]}
@@ -73,6 +74,7 @@ func run(test, mod):
     yield(await_done(test, store), "completed")
     test._check(urls.back() == CDN and urls[urls.size()-2] == SOURCE, "redirect retains signed request")
     test._check(store.local.get(sha) == store.SIZE and store.current == original, "download without activation")
+    test._check("霜火 · 2026.12.30" in panel.status.text, "download preserves third-party name")
     panel.clicked("use",sha)
     yield(await_done(test, store), "completed")
     test._check(store.current == sha and mod.bpb_can_unload(), "verified selection")
@@ -118,6 +120,7 @@ func run(test, mod):
     test._check(store.busy and not mod.bpb_can_unload(), "cannot unload during import")
     yield(await_done(test, store), "completed")
     test._check(store.local.has(sha) and store.current == original and not panel.online and file.get_sha256(path) == sha, "import without activation or source mutation")
+    test._check(store.labels.get_value("labels",sha) == "自选 模型", "import stores original filename")
     panel.import_selected(path)
     test._check(not store.busy and "已在" in panel.status.text and urls.size() == requests, "duplicate import local only")
     panel.clicked("use",sha)

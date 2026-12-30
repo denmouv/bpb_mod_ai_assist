@@ -47,7 +47,7 @@ func configure():
     var config = parsed.result
     if config.size() == 1 and config.get("kind") in ["http","builtin"]:
         legacy = true
-        return "请使用 G432 或选择本地权重。"
+        return "请选择本地权重。"
     if config.get("kind") != "npz" or config.size() != 2 or typeof(config.get("sha256")) != TYPE_STRING or config.sha256.length() != 64:
         return "请重新选择本地权重。"
     for c in config.sha256:

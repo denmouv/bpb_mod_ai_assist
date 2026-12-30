@@ -1,13 +1,13 @@
-AI 辅助 1.1.4 · 权重与插件包约定
+AI 辅助 1.2.0 · 权重与插件包约定
 
 一、选择权重
 
 在游戏 Mod 管理器的「AI 辅助」设置页操作。首次打开设置或开启自动时会准备组件与默认权重。权重在本地保存，切换只影响下次开启自动的会话。
 
-A2A P3 · G432 对应收割者「惊喜袋」随机开局。
+「3w局收割者随机开」（G432，默认）对应收割者「惊喜袋」随机开局。
 SHA256  6b3a21b39f85bc9aaf7e77c84272b7d4784bcb4b5fa3ff9125c45fb12ffc20ca
 
-A2A P3 · G332 对应收割者「遗物箱」。
+「收割者遗物箱开」（G332）对应收割者「遗物箱」。
 SHA256  86ec9cda4a4a71d4898994084ea04458597dd5f87a86c2632c1e1753413a45ad
 
 可在「天梯权重」下载审核通过的提交，或点击「导入权重」选择自己的文件。文件须为未改动封装的 A2A P3 数值 NPZ，455,612 字节，文件结构、张量名称、形状、数据类型和数值均需通过运行组件校验。仅改扩展名或凑齐长度不能通过。相同 SHA256 只显示一份。
@@ -26,9 +26,25 @@ ai_assist.cfg                   控制条的操作间隔
 bpb_ai_inbox/                   组件与权重工具的暂存和回执
 bpb_ai_ipc/                     本机决策的临时会话目录
 
-三、用公开源码复现
+三、局内决策与原版交互
 
-将 1.1.4 源码解压至独立目录。须包含 build.py、release-lock.json、mod.json 和 files/mods/ai_assist 下的模板脚本。保持 LF 换行与 UTF-8 编码。另行下载相同版本的 ai_assist-1.1.4.zip。
+1.2.0 使用同版本随包程序，仅通过当前用户目录中的独立会话交换 JSON。插件等待 health.json 后原子提交 request.json，读取并移除 response.json。每次只处理一份请求。停止时提交 stop，失效回复不会进入游戏操作。请求 bpb.decision.v1、回复 bpb.action.v1 均携带 request_id 和 layout_schema=bpb.arrange.v1。
+
+state 中的 board 和 storage 按区排列，区内按原版数值 UID 升序。两区连续编号 index 从 0 开始，uid 为字符串，一次决策只对该帧绑定有效。孔内宝石保留在 gems_ids、gems_uids 对应位置，拆出后按独立实物重新编号。观测也包含锁、孵化计数、戒指效果、付费状态、占格、商店槽位、最终报价、保留与折扣、交易收取及给付物品。隐藏实物仍在清单内。报价、动画或可拾取状态未就绪时短暂等待，超时停止，不用删减库存的观测推理。
+
+layer 为当前编辑层，0 普通、1 背包、2 物品。can_finish 表示可进入收店流程，can_combat 还要求普通层。选一期间禁止自动开战。can_store_all 可用于清场、拆剩余宝石或从空盘退出编辑层。库存行的 can_store、can_place、can_lock、can_sell、tradable、can_socket、can_unsocket 分别表示可下场、可上场、可切换合成锁、可卖、可交换、可镶嵌或可拆卸。商品的 buyable 表示切到可拾取层后能按报价购买，直放还需要 can_place 和空闲占格。每次执行仍需在原版复核，包含被动效果、锁、孔位及拖拽限制。
+
+entry 阶段执行 store_all，再用 lock 解锁。shop 阶段支持 buy、freeze、reroll、place、store、sell、trade 和收店 store_all。单件落位使用 x、y 和顺时针角度 rot。商店只检查同层碰撞，空中物品必须在收店时收回。原版允许独立编辑层的键盘交互。插件只在原版允许切层时调用相同入口，不在交易之间切回普通层。战前 layout 阶段只接收一份整盘 arrange 方案，校验摆放与留仓实物的完整分区、背包先行、承托和碰撞。combat 必须紧跟本轮整盘核验，原版开战按钮、断线提示和结算可跳过状态均保留。
+
+原版操作核对点（游戏 1.1.10）
+• EditModeButtons.isInteractable 和 Game.setInventoryEditMode 控制切层。普通层触发 Inventory.pushFloatingItemsToStorage。
+• PushToStorageButton.trigger 只收普通物品。插件随后逐包按 Bag.canBePicked 复核限制，逐个拾取并落入仓库。拆宝石依据 GemSocket.isAvailable 和 Gem.pickup、drop，锁按 Item.canBeLocked、unlockCombining 和 lockCombining 处理。
+• Item.canBePicked、canBeDropped 控制拾取和松手，两者分帧执行。落入出售区域按 SellBox.rect 判断模拟指针命中，只有 canBeSold 且交易目标吻合时才交换。非目标物品仍可卖。物品落下后由原版回调处理付款、收入和交易奖励。
+• ShopOffer.updatePrice 的当前显示价与报价对应后才可购买。直购直接落在板上。StartCombatButton.activateButton 由原版处理启动或警告，Combat.skipIfPossible 仅在允许跳过结算时调用。
+
+四、用公开源码复现
+
+将 1.2.0 源码解压至独立目录。须包含 build.py、release-lock.json、mod.json 和 files/mods/ai_assist 下的模板脚本。保持 LF 换行与 UTF-8 编码。另行下载相同版本的 ai_assist-1.2.0.zip。
 
 在源码目录使用 Python 3.12 执行
 python -B build.py --release <已下载的完整 ZIP 路径> --out dist
@@ -38,12 +54,12 @@ python -B build.py --release <已下载的完整 ZIP 路径> --out dist
 发布方使用已验证的组件目录执行
 python -B build.py --engine <组件目录> --out dist
 
-组件目录包含 receipt.json、p3-runtime.bin、core/release.json 和 core/p3.exe。修改模板后，先审核修改，再执行 python -B build.py --update 更新本地源码清单。构建会校验组件摘要与回执，逐个绑定脚本中的摘要和长度。仅在版本和附件一致时发布。
+插件和组件都应为 1.2.0。组件目录包含 receipt.json、p3-runtime.bin、core/release.json 和 core/p3.exe。修改模板后，先审核修改，再执行 python -B build.py --update 更新本地源码清单。构建会校验组件摘要与回执，逐个绑定脚本中的摘要和长度。仅在版本和附件一致时发布。
 
 输出文件
-ai_assist-1.1.4.zip              标准插件包，含启动所需的随包组件
-ai_assist-1.1.4-runtime.zip      游戏管理器挂载包
-ai_assist-1.1.4-source.zip       游戏端源码、测试、说明与锁定摘要，不含二进制
+ai_assist-1.2.0.zip              标准插件包，含启动所需的随包组件
+ai_assist-1.2.0-runtime.zip      游戏管理器挂载包
+ai_assist-1.2.0-source.zip       游戏端源码、测试、说明与锁定摘要，不含二进制
 release-lock.json                同步写入源码包的 SHA256 与文件大小
 
 ZIP 使用固定时间戳、路径排序和无压缩格式。资源和压缩包均受 16 MiB 限制。测试时在独立目录运行 pytest，测试替身只使用合成数据与临时目录。

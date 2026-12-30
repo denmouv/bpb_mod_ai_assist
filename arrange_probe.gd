@@ -72,17 +72,6 @@ class Storage:
     var inv
     func getItems():
         return items
-    func pushAllToStorage():
-        for item in inv.items.duplicate():
-            if not item.bag:
-                inv.items.erase(item)
-                items.append(item)
-                item.placed = false
-    func pushItemsToStorage(bags):
-        for bag in bags:
-            inv.items.erase(bag)
-            items.append(bag)
-            bag.placed = false
 
 
 class Game:
@@ -101,6 +90,8 @@ class Game:
 class Host:
     var policy
     var steps
+    var sequence
+    var scheduled = false
     var game = Game.new()
     var shop = {}
     var util = null
@@ -110,11 +101,15 @@ class Host:
     var gold = 9
 
     func setup(p, s):
+        sequence = self
         policy = p
         steps = s
         game.PLAYER.INVENTORY.game = game
         game.STORAGEBOX.inv = game.PLAYER.INVENTORY
         current = _snapshot()
+    func begin(host,action,undo):
+        scheduled = undo and action.type=="store_all" and host==self
+        return scheduled
     func _available():
         return game.draggedItem == null
     func _unchanged():
@@ -135,6 +130,7 @@ class Host:
         game.STORAGEBOX.items.append(item)
         return item
     func dispose():
+        sequence = null
         var inv = game.PLAYER.INVENTORY
         for item in inv.items + game.STORAGEBOX.items:
             item.game = null
@@ -143,7 +139,7 @@ class Host:
         inv.game = null
         game.STORAGEBOX.inv = null
     func _snapshot():
-        var doc = {"round": 3, "gold": gold, "class_id": 1, "rerolls": 0, "reroll_cost": 1, "choose_one": false,
+        var doc = {"round": 3, "layer":0, "gold": gold, "class_id": 1, "rerolls": 0, "reroll_cost": 1, "choose_one": false,
             "trade_active": false, "want": null, "give": null, "health": 25, "base_stamina": 5, "shop": [], "board": [], "storage": []}
         var i = 0
         for item in game.PLAYER.INVENTORY.items + game.STORAGEBOX.items:
@@ -177,7 +173,7 @@ func pose(row, x, y, rot):
 
 func scenario(policy, steps):
     var host = Host.new()
-    var pack = host.root(7, [[1,1],[1,1]], true)
+    var pack = host.root(11, [[1,1],[1,1]], true)
     var sword = host.root(123, [[1,1]])
     sword.gems_ids = [188, null]
     sword.gems_uids = ["gem-instance", null]
@@ -238,7 +234,7 @@ func run(test, policy, arranger, steps):
     var ready = arranger.prepare(h, a)
     test._check(ready.status == "ready" and ready.nodes.size() == 3, "complete preflight")
     var result = arranger.apply(h, a, ready.nodes)
-    test._check(typeof(result) == TYPE_BOOL and result and h.game.PLAYER.INVENTORY.moves == [7,123,39], "same callback all native placements bag-first")
+    test._check(typeof(result) == TYPE_BOOL and result and h.game.PLAYER.INVENTORY.moves == [11,123,39], "same callback all native placements bag-first")
     var final = h._snapshot()
     test._check(arranger.verified(policy, h.current, a.plan, final), "exact whole board storage complement and sockets")
     var wrong = final.duplicate(true)
@@ -259,9 +255,9 @@ func run(test, policy, arranger, steps):
     a = data.action
     ready = arranger.prepare(h, a)
     h.game.PLAYER.INVENTORY.fail_gid = 123
-    test._check(not arranger.apply(h, a, ready.nodes) and h.game.PLAYER.INVENTORY.moves == [7], "late native rejection stops batch, no substitute")
+    test._check(not arranger.apply(h, a, ready.nodes) and h.game.PLAYER.INVENTORY.moves == [11], "late native rejection stops batch, no substitute")
     h.gold += 1
     test._check(not arranger.return_to_storage(h, h.current) and h.game.PLAYER.INVENTORY.items.size() == 1, "unproven asset change never mutates rollback")
     h.gold -= 1
-    test._check(arranger.return_to_storage(h, h.current) and arranger.recovered(h.current, h._snapshot()), "safe physical return verifies actual roots")
+    test._check(arranger.return_to_storage(h, h.current) and h.scheduled, "safe recovery schedules normal manual steps")
     h.dispose()

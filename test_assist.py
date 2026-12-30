@@ -1,4 +1,4 @@
-"""1.1.4 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
+"""1.2.0 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
 
 import io
 import json
@@ -28,7 +28,7 @@ def fake_engine(root):
         sha256=sha(PAYLOAD),
         size=len(PAYLOAD),
         name="p3-runtime.bin",
-        version=pack.VERSION,
+        version="1.2.0",
         manifest=sha(MANIFEST),
         native=sha(ENGINE),
         weights=DEFAULT_SHA,
@@ -40,7 +40,9 @@ def fake_engine(root):
 def test_package(tmp_path):
     engine = fake_engine(tmp_path)
     out = tmp_path / "dist"
+    receipt = (engine / "receipt.json").read_bytes()
     lock = pack.build(out, engine=engine)
+    assert (engine / "receipt.json").read_bytes() == receipt
     src = out / f"{pack.BASE}-source.zip"
     original = out / f"{pack.BASE}.zip"
     runtime = out / f"{pack.BASE}-runtime.zip"
@@ -51,7 +53,7 @@ def test_package(tmp_path):
     with ZipFile(original) as z, ZipFile(runtime) as r:
         assert set(z.namelist()) == {*pack.MEMBERS, pack.PAYLOAD, "mod.json", "README.md"}
         spec = json.loads(z.read("mod.json"))
-        assert spec["version"] == "1.1.4"
+        assert spec["version"] == lock["version"] == "1.2.0"
         assert z.read(pack.PAYLOAD) == PAYLOAD
         assert len(r.namelist()) == len(spec["files"])
         for entry in spec["files"]:
@@ -60,6 +62,11 @@ def test_package(tmp_path):
             assert sha(data) == entry["sha256"] and len(data) == entry["bytes"]
             assert b"__BPB" not in data
         code = b"\n".join(z.read(key) for key in pack.MEMBERS)
+        manual = z.read(pack.PREFIX + "interactions.gd")
+        for gate in (b"canBeDropped()", b"canBeSold()", b"canBeLocked()", b"item.drop()"):
+            assert gate in manual
+        for privileged in (b"pushItemsToStorage(", b".gainGold(", b".spendGold(", b".sellItem("):
+            assert privileged not in code
         assert all(
             x not in code for x in (b"127.0.0.1", b"HTTPRequest", b"bpb_ai_precision", b"pythonw")
         )
@@ -169,6 +176,12 @@ def test_godot(tmp_path):
 
 def test_receipt_mismatch(tmp_path):
     path = fake_engine(tmp_path)
+    receipt = path / "receipt.json"
+    raw = receipt.read_bytes()
+    receipt.write_bytes(pack.encode(dict(json.loads(raw), version="1.1.4")))
+    with pytest.raises(ValueError):
+        pack.build(tmp_path / "out", engine=path)
+    receipt.write_bytes(raw)
     (path / "core/p3.exe").write_bytes(b"corrupt")
     with pytest.raises(ValueError):
         pack.build(tmp_path / "out", engine=path)

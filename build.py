@@ -1,4 +1,4 @@
-"""构建 AI 辅助 1.1.4。复现发行包仅需公开源码和相同版本已核验的 ZIP。"""
+"""构建 AI 辅助 1.2.0。复现发行包仅需公开源码和相同版本已核验的 ZIP。"""
 
 import argparse
 import hashlib
@@ -9,7 +9,8 @@ import re
 from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "1.1.4"
+VERSION = "1.2.0"
+COMPONENT_VERSION = "1.2.0"
 ID = "ai_assist"
 BASE = f"{ID}-{VERSION}"
 LIMIT = 16 << 20
@@ -26,6 +27,7 @@ MEMBERS = [
         "policy",
         "frames",
         "steps",
+        "interactions",
         "ui",
         "board",
         "cycle",
@@ -162,7 +164,7 @@ def build(output, *, engine=None, release=None):
         )
         if (
             receipt.get("name") != "p3-runtime.bin"
-            or receipt.get("version") != VERSION
+            or receipt.get("version") != COMPONENT_VERSION
             or receipt.get("sha256") != lock["runtime"]
             or receipt.get("size") != lock["bytes"]
             or receipt.get("native") != lock["engine"]

@@ -17,7 +17,7 @@ if path := os.environ.get("BPB_ASSIST_G432"):
     ):
         raise ValueError("G432 截图夹具摘要不符")
 ENGINE = b"p3 fixture"
-MANIFEST = b'{"version":"1.1.4","fake":true}'
+MANIFEST = b'{"version":"1.2.0","fake":true}'
 PAYLOAD = b"mock-package" * 128000
 
 
@@ -156,7 +156,7 @@ class Worker:
             actions=[dict(type="combat", probability=1)],
         )
         if not state["board"]:
-            item, bag = [
+            bag, item = [
                 {key: row[key] for key in ("index", "uid", "gid")} for row in state["storage"]
             ]
             plan = dict(
@@ -166,6 +166,8 @@ class Worker:
                 storage=[item],
             )
             result.update(phase="layout", actions=[dict(type="arrange", plan=plan, probability=1)])
+        else:
+            result.update(phase="entry", actions=[dict(type="store_all", probability=1)])
         assert not (folder / "response.json").exists()
         save(folder / "response.json", result)
         self.counts.append("response")

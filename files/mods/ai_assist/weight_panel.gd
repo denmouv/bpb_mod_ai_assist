@@ -145,21 +145,6 @@ func line(y):
     content.add_child(bar)
 
 
-func title(sha):
-    if sha == store.launcher.DEFAULT_SHA:
-        return "A2A P3 · G432"
-    if sha == "86ec9cda4a4a71d4898994084ea04458597dd5f87a86c2632c1e1753413a45ad":
-        return "A2A P3 · G332"
-    if sha == "":
-        return "未选择权重"
-    if store.catalog.has(sha):
-        var info = store.catalog[sha]
-        return info.name + " · " + info.version
-    var saved = store.labels.get_value("labels",sha,"")
-    if store.clean(saved,164):
-        return saved
-    return "本地权重 · " + sha.left(12)
-
 func refresh(message):
     if is_instance_valid(content):
         sheet.remove_child(content)
@@ -178,7 +163,7 @@ func refresh(message):
         status = label(message,54,303,852,21,42)
         status.align = Label.ALIGN_CENTER
         return
-    label("当前使用    " + title(store.current),238,36,558,22,45)
+    label("当前使用    " + store.display_name(store.current),238,36,558,22,45)
     line(94)
     if confirm != "":
         confirmation()
@@ -192,7 +177,7 @@ func refresh(message):
     var note = message if message != "" else store.problem
     if note.empty() and store.current == store.launcher.DEFAULT_SHA:
         note = "适用开局    收割者 · 惊喜袋（随机开局）"
-    if note.empty() and title(store.current) == "A2A P3 · G332":
+    if note.empty() and store.current == store.RELIC_SHA:
         note = "适用开局    收割者 · 遗物箱"
     status = label(note,48,565,862,19,40)
     button("清理组件",48,620,146,"remove")
@@ -221,7 +206,7 @@ func rows():
         var y = 172 + (i%PAGE)*76
         if i%PAGE != 0:
             line(y-4)
-        label(title(sha),50,y,535,22,36).hint_tooltip = title(sha) + "  " + sha
+        label(store.display_name(sha),50,y,535,22,36).hint_tooltip = store.display_name(sha) + "  " + sha
         var size = "445 KiB（455,612 字节）" if store.local.get(sha,store.SIZE) == store.SIZE else "大小异常"
         label(size + "     SHA256  "+sha.left(14)+"…",50,y+37,535,17,30).hint_tooltip = sha
         if not store.local.has(sha):
@@ -245,7 +230,7 @@ func confirmation():
     else:
         var download = confirm == "download"
         label("从 GitHub 下载权重？" if download else "删除本地权重？",52,140,853,27,46)
-        label(title(selected),52,212,853,23)
+        label(store.display_name(selected),52,212,853,23)
         if download:
             label(store.catalog[selected].url,52,270,853,18)
             label("445 KiB（455,612 字节）。下载后将校验文件摘要和模型结构。",52,330,853)

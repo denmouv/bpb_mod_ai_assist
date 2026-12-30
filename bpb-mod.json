@@ -1,10 +1,10 @@
 {
   "schema": "bpb.mod.v1",
   "id": "ai_assist",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "name": "AI 辅助",
   "author": "denmouv",
-  "description": "局内自动购物、摆放和开战。随包提供 C++ 推理器。收割者惊喜袋用 G432，遗物箱用 G332。支持天梯下载和本地导入权重。",
+  "description": "自动购物、整理背包、开战并跳过结算。选好收割者的开局后，在商店点「自动」，点「停止」随时接管。",
   "base_game_version": "1.1.10",
   "license": "LicenseRef-Author",
   "permissions": [
@@ -13,10 +13,10 @@
     "process"
   ],
   "hot_reload": false,
-  "sha256": "d22f42cefe436a1d6cc89c33436a919ef47802a69a7f0bca748211fca659ffd5",
+  "sha256": "729bd492262fc68e9625606773584f2393c47e4eb144aa908875d2f0513b5522",
   "runtime": {
-    "bytes": 10980864,
-    "sha256": "14b726a78620cb7394d4e105cc1f6a2d06f1ac33527ffab39dce4c8f7e2ec09b",
+    "bytes": 10989056,
+    "sha256": "8ff18e67244939d53c4f09dbd4cca5e9d16b2d306bda14cd257eb2c610eaacbb",
     "bundled": true
   }
 }

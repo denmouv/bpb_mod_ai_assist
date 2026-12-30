@@ -8,8 +8,7 @@ func prepare(host, action):
         return {"status": "stale"}
     if not host.game.PLAYER.INVENTORY.getItems().empty():
         return {"status": "invalid"}
-    # Snapshot filters unavailable visual roots. Never mutate if the native
-    # box has more or different physical roots than the complete plan.
+    # 逐件核对原生仓库，不以可见性或绘制顺序代替实物身份。
     var box = host.game.STORAGEBOX.getItems()
     var all_roots = {}
     for row in host.current.storage:
@@ -45,7 +44,7 @@ func apply(host, action, nodes):
         if not is_instance_valid(item) or str(item.get_instance_id()) != pose.uid or item.placed or not item in host.game.STORAGEBOX.getItems() or not item.isPickingPossible():
             return false
         var step = {"type": "place", "x": pose.x, "y": pose.y, "rot": pose.rot}
-        if not host.steps.apply(host.game, host.shop, step, item, host.util):
+        if not host.steps.arranged(host.game, step, item):
             return false
         if not is_instance_valid(item) or not item.placed or item.getTopLeftCell() != Vector2(pose.x, pose.y) or item.getFaceDirection() * 90 != pose.rot:
             return false
@@ -58,7 +57,7 @@ func _root_map(state):
         if found.has(row.uid):
             return null
         var stable = row.duplicate(true)
-        for key in ["index", "x", "y", "rot", "cells"]:
+        for key in ["index", "x", "y", "rot", "cells", "can_store", "can_place", "can_lock", "can_socket", "can_unsocket", "can_sell", "tradable"]:
             stable.erase(key)
         found[row.uid] = JSON.print(stable, "", true)
     return found
@@ -69,6 +68,7 @@ func _shop(state):
     for offer in state.shop:
         var stable = offer.duplicate(false)
         stable.erase("buyable")
+        stable.erase("can_place")
         stable.erase("can_freeze")
         rows.append(stable)
     return JSON.print(rows, "", true)
@@ -141,7 +141,7 @@ func return_to_storage(host, before):
         return true
     if host.get_node("/root/CustomRules").getCannotPickBags():
         return false
-    return host.steps.apply(host.game, host.shop, {"type": "store_all"}, null, host.util)
+    return host.sequence.begin(host, {"type": "store_all"}, true)
 
 
 func recovered(before, after):

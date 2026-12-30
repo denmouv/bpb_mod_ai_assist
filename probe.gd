@@ -33,6 +33,8 @@ func _run():
     var shop = _add(main, TestShop.new(), "Shop")
     var blocker = _add(root, TestGame.new(), "InputBlocker")
     _add(root, TestGame.new(), "ItemBook")
+    _add(root, TestGame.new(), "CustomRules")
+    game.STORAGEBOX.game = game
     _add(shop, Node.new(), "Reroll")
     var rope = _add(shop.get_node("Reroll"), TestRope.new(), "RerollRope")
     rope.game = game
@@ -49,6 +51,8 @@ func _run():
     sword.weapon = true
     game.PLAYER.INVENTORY.items.append(owned)
     game.STORAGEBOX.items.append(TestItem.new())
+    for item in [owned,sword,game.STORAGEBOX.items[0]]:
+        item.game = game
     var icon = Image.new()
     icon.create(120, 84, false, Image.FORMAT_RGB8)
     icon.fill(Color("#895538"))
@@ -61,7 +65,7 @@ func _run():
     _add(shop, game.STORAGEBOX.items[0].sprite, "Storage")
     var offer = TestOffer.new()
     offer.item = sword
-    shop.slots = [{"bought": true}, {"bought": false, "item": owned}, offer]
+    shop.slots = [{"bought": true}, {"bought": false, "item": null}, offer]
     var mod = _add(main, load("res://mods/ai_assist/main.gd").new(), "Mod_ai_assist")
     yield(self, "idle_frame")
     _check(not mod.popup.visible and mod.weight_panel == null, "no title or settings popup")
@@ -109,8 +113,14 @@ func _run():
     _check(state.board.size() == 1 and state.board[0].rot == 270 and state.board[0].x == 2, "board")
     _check(state.storage.size() == 1 and state.round == 3 and state.gold == 4, "state")
     shop.slots[2].free = true
+    offer.onSale = false
+    offer.price = offer.normalPrice
+    offer.priceLabel.text = "0"
     _check(mod._snapshot().shop[0].price == 0, "free")
     shop.slots[2].free = false
+    offer.onSale = true
+    offer.price = offer.salePrice
+    offer.priceLabel.text = "6"
     game.gold = 1
     _check(not mod._snapshot().shop[0].buyable, "insufficient gold")
     shop.chooseOneShop = true
@@ -127,7 +137,8 @@ func _run():
     var place = {"type":"place","index":1,"x":2,"y":1,"rot":90,"probability":1}
     _check(mod.policy.visible_choices(geometry, [place]) != null, "rotated placement")
     place.rot = 0
-    _check(mod.policy.visible_choices(geometry, [place]) == null, "missing cells")
+    _check(mod.policy.visible_choices(geometry, [place]) != null, "item layer permits floating")
+    _check(mod.policy.visible_choices(state,[place]) == null,"overlapping items forbidden")
     place.rot = 90
     place.x = 9
     _check(mod.policy.visible_choices(geometry, [place]) == null, "outside")
@@ -217,8 +228,14 @@ func _run():
     mod.run.emit_signal("pressed")
     _check(mod.popup.visible and not mod.launcher.waiting and mod.ticket == "", "stop cancels request, strip remains")
     load("res://arrange_probe.gd").new().run(self, mod.policy, mod.arranger, mod.steps)
+    mod.auto_play = true
+    _check(mod._read(),"unverified board snapshot")
+    mod._offer([{"type":"combat","probability":1}],{"phase":"combat","highlights":[],"wins":1,"count":1000,"candidates":1})
+    _check(not mod.auto_play and game.startCombatButton.starts==0,"reject combat before layout")
     var actions = load("res://action_probe.gd").new()
-    yield(actions.run(self, mod.steps), "completed")
+    mod.set_process(false)
+    yield(actions.run(self, mod), "completed")
+    mod.set_process(true)
     mod.delay = 10.0
     _prime(mod, {"type":"combat","probability":1})
     _check(mod.auto_play and mod.policy.visible_choices(mod.current, [{"type":"store_all","probability":1}]) != null, "P3 rearrange")
@@ -342,7 +359,7 @@ func _run():
     yield(self, "idle_frame")
     _check(mod._snapshot().empty() and not mod.popup.visible, "combat")
     _check(mod.bpb_can_unload() and mod.bpb_unload() and not game.is_connected("menu_close", mod, "_close"), "unload")
-    for node in [root.get_node("InputBlocker"), root.get_node("ItemBook"), game]:
+    for node in [root.get_node("InputBlocker"), root.get_node("ItemBook"),root.get_node("CustomRules"), game]:
         for obj in [node.startCombatButton, node.PLAYER.INVENTORY.tilemap, node.STORAGEBOX.tilemap, node.SELLBOX.tradeNode.tilemap]:
             if not obj.is_inside_tree():
                 obj.free()
@@ -357,6 +374,13 @@ func _prime(mod, action):
     var phase = "combat" if action.type == "combat" else "shop"
     var decision = {"phase":phase, "highlights":[action], "confidence":1.0}
     if phase == "combat":
+        var row = mod.current.board[0]
+        var pose = {"uid":row.uid,"index":row.index,"gid":row.gid,"x":row.x,"y":row.y,"rot":row.rot}
+        var bench = []
+        for other in mod.current.storage:
+            bench.append({"uid":other.uid,"index":other.index,"gid":other.gid})
+        mod.layout_assets = {"before":mod.current,"plan":{"placements":[pose],"storage":bench}}
+        mod.layout_round = mod.current.round
         decision["count"] = 1000
         decision["wins"] = 613
         decision["candidates"] = 10

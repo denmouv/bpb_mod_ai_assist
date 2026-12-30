@@ -3,6 +3,7 @@ signal changed(message)
 signal progress(title, value, total)
 const Download = preload("res://mods/ai_assist/weight_download.gd")
 const SIZE = 455612
+const RELIC_SHA = "86ec9cda4a4a71d4898994084ea04458597dd5f87a86c2632c1e1753413a45ad"
 const LIBRARY = "user://bpb_ai_weights"
 const INBOX = "user://bpb_ai_inbox"
 const REMOVED = "user://bpb_ai_removed_114"
@@ -45,6 +46,25 @@ func clean(value, length):
         if code < 32 or code == 127 or (code >= 0x2028 and code <= 0x202e) or (code >= 0x2066 and code <= 0x2069):
             return false
     return true
+
+
+# 只按文件摘要识别这两个开局，保留其他作者的参赛名与本机文件名。
+func display_name(sha, imported = ""):
+    if sha == launcher.DEFAULT_SHA:
+        return "3w局收割者随机开"
+    if sha == RELIC_SHA:
+        return "收割者遗物箱开"
+    if sha == "":
+        return "未选择权重"
+    if imported != "":
+        return imported
+    if catalog.has(sha):
+        var info = catalog[sha]
+        return info.name + " · " + info.version
+    var saved = labels.get_value("labels",sha,"")
+    if clean(saved,164):
+        return saved
+    return "本地权重 · " + sha.left(12)
 
 
 func decode(doc):
@@ -134,7 +154,7 @@ func fetch(sha = ""):
     if sha == "":
         catalog.clear()
     busy = true
-    emit_signal("changed", "正在获取已审核的天梯权重…" if sha == "" else "正在从 GitHub 下载权重…")
+    emit_signal("changed", "正在获取已审核的天梯权重…" if sha == "" else "正在从 GitHub 下载「%s」…" % display_name(sha))
     download.begin(self, "" if sha == "" else catalog[sha].url)
 
 
@@ -151,7 +171,7 @@ func received(body):
     if body.size() != SIZE or not catalog.has(digest) or body.size() != catalog[digest].bytes:
         finish("下载大小与审核目录不符。")
         return
-    pending_name = catalog[digest].name + " · " + catalog[digest].version
+    pending_name = display_name(digest)
     launch("save", digest, body)
 
 
@@ -181,10 +201,10 @@ func import_local(path):
     var sha = hash_state.finish().hex_encode()
     scan()
     if local.has(sha):
-        emit_signal("changed", "该权重已在本机列表中。SHA256 " + sha.left(14) + "…")
+        emit_signal("changed", "「%s」已在本机列表中。SHA256 %s…" % [display_name(sha),sha.left(14)])
         return
     busy = true
-    pending_name = path.get_file().get_basename()
+    pending_name = display_name(sha,path.get_file().get_basename())
     launch("save",sha,data)
 
 
@@ -314,7 +334,7 @@ func _process(_delta):
             labels.set_value("labels",digest,pending_name)
             if labels.save(NAMES) != OK:
                 push_warning("AI 辅助：无法保存权重名称。")
-        finish("权重已保存，请点击「使用」。")
+        finish("已保存「%s」，点击「使用」即可切换。" % display_name(digest))
     elif action == "delete":
         if local.has(digest):
             finish("无法核实删除结果。")

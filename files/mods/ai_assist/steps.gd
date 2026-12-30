@@ -26,30 +26,68 @@ func can_pull(game, shop, util):
     return is_instance_valid(target) and target.is_visible_in_tree() and util.time > source.rerollReadyTime and util.time > game.lastItemDropTime + 0.5
 
 
-func has_grid_items(game):
-    return is_instance_valid(game.gridStorage) and game.gridStorage.visible and not game.STORAGEBOX.getItems().empty()
+func price(offer):
+    # 仅读取原版 updatePrice 已显示、与本次报价绑定的数字，动画未报出时不下单。
+    var quote = offer.salePrice if offer.onSale else offer.normalPrice
+    if quote == null or offer.price == 0 or offer.price != quote:
+        return -1
+    var shown = offer.salePriceLabel.text if offer.onSale else offer.priceLabel.text
+    if not shown.is_valid_integer():
+        return -1
+    var expected = 0 if offer.free else (offer.item.getSalePrice() if offer.onSale else offer.item.getPrice())
+    return int(shown) if int(shown) == expected else -1
 
 
-func apply(game, shop, action, item, util = null, receiver = null):
+func layer(item):
+    return 1 if item.isBag() else 2
+
+
+func editable(host):
+    var game = host.game
+    return (game.isShopActive() and not game.isMenuOpen() and not game.canCancelSwitch
+        and not game.replacementPending and not game.itemsAreFusing and not game.SELECTING
+        and not host.blocker.isActive() and not pulling(game.rerollRope))
+
+
+func change_layer(host,mode):
+    var game = host.game
+    if not mode in [0,1,2] or not editable(host) or game.draggedItem != null:
+        return false
+    if game.inventoryEditMode != mode:
+        # 与 EditModeButtons 对应按钮相同的调用及门控。仅清空后或用户交还时回普通层。
+        game.setInventoryEditMode(mode)
+        game.cancelSwitch()
+    return game.inventoryEditMode == mode
+
+
+func focus_item(item):
+    if not item.is_visible_in_tree() or not item.isPickingPossible() or item.isMovingBack() or item.fusing:
+        return false
+    if not item.focus:
+        item.gainFocus()
+    if item.canBePicked():
+        return true
+    if item.focus:
+        item.loseFocus()
+    return false
+
+
+func button(game, shop, action, util):
     if not game.isShopActive() or game.isMenuOpen() or game.draggedItem != null:
         return false
-    if game.canCancelSwitch or game.inventoryEditMode != 0 or game.replacementPending:
+    if game.canCancelSwitch or game.replacementPending:
         return false
-    var inventory = game.PLAYER.INVENTORY
     match action.type:
-        "store_all":
-            if inventory.getItems().empty():
-                return false
-            # 原生一键收起只处理普通物品，确认腾空后再收背包。
+        "push":
+            # PushToStorageButton.trigger 只收非背包。背包必须走逐个拾取。
+            game.cancelSwitch()
             game.STORAGEBOX.pushAllToStorage()
-            var bags = inventory.getItems().duplicate()
-            for bag in bags:
-                if not bag.isBag():
+            for item in game.PLAYER.INVENTORY.getItems():
+                if not item.isBag():
                     return false
-            game.STORAGEBOX.pushItemsToStorage(bags)
-            return inventory.getItems().empty()
+            return true
         "combat":
-            if not game.isSwitchToCombatPossible() or not game.startCombatButton.enabled:
+            if game.inventoryEditMode != 0 or shop.chooseOneShop or not game.isSwitchToCombatPossible() or not game.startCombatButton.enabled:
                 return false
             game.startCombatButton.activateButton()
             return true
@@ -70,20 +108,14 @@ func apply(game, shop, action, item, util = null, receiver = null):
             var reserved = offer.reserved
             offer.onReserveButtonPressed()
             return reserved != offer.reserved
-    if not is_instance_valid(item) or not item.isPickingPossible():
+    return false
+
+
+# 仅供完成整盘预检后的同帧摆放使用。单件操作统一走 interactions.gd。
+func arranged(game, action, item):
+    if game.draggedItem != null or game.inventoryEditMode != 0 or not item.isPickingPossible():
         return false
-    if action.type == "lock":
-        var old = item.isLocked()
-        item.setLocked(not old)
-        return item.isLocked() != old
-    if action.type in ["sell", "trade"]:
-        if item.isLocked() or item.isBag() or game.SELLBOX.tradeNode.isTradable(item) != (action.type == "trade"):
-            return false
-    if action.type in ["socket","unsocket"]:
-        return socket_step(game, action, item, receiver)
-    # 已落板背包可能携带其他物品，移动交给玩家，避免连带改变布局。
-    if item.isBag() and item.placed:
-        return false
+    var inventory = game.PLAYER.INVENTORY
     item.pickup()
     if game.draggedItem != item:
         return false
@@ -105,45 +137,4 @@ func apply(game, shop, action, item, util = null, receiver = null):
         item.dropIntoInventory(false)
         item.reactToDropResult(result)
         return game.draggedItem == null
-    if action.type in ["sell","trade"]:
-        # 同一帧使用原生出售落下逻辑，让游戏处理宝石和售出事件。
-        var box = game.SELLBOX
-        var was_hovered = box.hovered
-        item.global_position = box.box.global_position
-        box.hovered = true
-        var sold = item.drop()
-        box.hovered = was_hovered
-        item.reactToDropResult(sold)
-        return sold == SOLD and game.draggedItem == null and (action.type != "trade" or not box.tradeNode.isTradeActive())
-    item.global_position = game.STORAGEBOX.center
-    var stored = item.drop()
-    item.reactToDropResult(stored)
-    return stored == STORED and game.draggedItem == null
-
-
-# 只向空槽落下，避免交换造成第二件物品悬在鼠标上。摘下时 Gem.pickup 会记住
-# 原插槽，需要清除 hoveredSocket 才能沿原生 drop 路径落到仓库。
-func socket_step(game, action, item, receiver):
-    var insert = action.type == "socket"
-    var owner = receiver if insert else item
-    var i = int(action.socket)
-    if not is_instance_valid(owner) or i < 0 or i >= owner.sockets.size() or not owner.isPickingPossible():
-        return false
-    var slot = owner.sockets[i]
-    if not is_instance_valid(slot) or not slot.isAvailable() or slot.isEmpty() != insert:
-        return false
-    var gem = item if insert else slot.getGem()
-    if not is_instance_valid(gem) or not gem.isGem() or gem == owner or gem.fusing or not gem.isPickingPossible():
-        return false
-    gem.pickup()
-    if game.draggedItem != gem:
-        return false
-    gem.hoveredSocket = slot if insert else null
-    gem.global_position = slot.global_position if insert else game.STORAGEBOX.center
-    var outcome = gem.drop()
-    gem.reactToDropResult(outcome)
-    if game.draggedItem != null:
-        return false
-    if insert:
-        return outcome == SOCKETED and slot.getGem() == gem
-    return outcome == STORED and slot.isEmpty() and gem in game.STORAGEBOX.getItems()
+    return false
