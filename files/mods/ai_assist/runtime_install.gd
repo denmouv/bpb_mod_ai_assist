@@ -1,8 +1,9 @@
 extends Reference
 # 运行环境与游戏端一同制包。仅安装固定发行文件，每次请求有独立文件名。
-const URL = "https://github.com/denmouv/bpb_mod_ai_assist/releases/download/v1.1.2/BPB-AI-P3-1.1.2-Runtime.exe"
-const SHA = "__BPB_P3_RUNTIME_SHA256__"
-var size = int("__BPB_P3_RUNTIME_BYTES__")
+const URL = "https://github.com/denmouv/bpb_mod_ai_assist/releases/download/v1.1.3/BPB-AI-P3-1.1.3-Runtime.exe"
+const SHA = "86e82fdd06bf0078ed5f2a9ec83731813f086db760c196e0ca4dd52d733fd08d"
+var size = int("14012928")
+const CLEAN_SHA = "c009b60e20abf1468752bc7b7afd00c1cab194dc7cb3bde63ae6998adc6b7b6c"
 var output = File.new()
 var hash_state
 var file_path = ""
@@ -104,3 +105,35 @@ func cleanup(store, message):
     cleanup_until = 0
     cleanup_message = ""
     return message
+
+func remove_environment(store):
+    if store.busy or not store.installed:
+        return
+    var dir = Directory.new()
+    var file = File.new()
+    var source = store.launcher.root.plus_file("core/remove.exe")
+    if not store.hexadecimal(CLEAN_SHA) or not file.file_exists(source) or file.get_sha256(source) != CLEAN_SHA:
+        store.finish("无法验证卸载工具，已取消。")
+        return
+    if not dir.dir_exists(store.INBOX) and dir.make_dir_recursive(store.INBOX) != OK:
+        store.finish("无法打开工具暂存目录。")
+        return
+    var nonce = Crypto.new().generate_random_bytes(16).hex_encode()
+    var prefix = store.INBOX.plus_file("runtime-" + nonce)
+    if not store.hexadecimal(nonce,32) or file.file_exists(prefix+".exe") or file.file_exists(prefix+".json"):
+        store.finish("无法建立卸载请求。")
+        return
+    file_path = prefix+".exe"
+    store.busy = true
+    store.action = "uninstall"
+    store.token = nonce
+    if dir.copy(source,file_path) != OK or file.get_sha256(file_path) != CLEAN_SHA:
+        store.finish("无法核验卸载程序副本。")
+        return
+    var args = ["--game",OS.get_executable_path().get_base_dir(),"--request",store.token]
+    if OS.execute(ProjectSettings.globalize_path(file_path),args,false) <= 0:
+        store.finish("卸载程序未启动。")
+        return
+    store.poll_at = OS.get_ticks_msec() + 300
+    store.deadline = store.poll_at + 120000
+    store.emit_signal("changed","正在卸载，请保持游戏开启。")

@@ -95,13 +95,12 @@ func start_once(now):
     var issue = check_install()
     if issue != "":
         return issue
-    var python = root.plus_file("core/python/pythonw.exe")
-    var script = root.plus_file("core/api/launch.py")
+    var native = root.plus_file("core/p3.exe")
     var file = File.new()
-    if not file.file_exists(python) or not file.file_exists(script):
+    if not file.file_exists(native) or file.get_sha256(native) != "b4a2ade8a3ecae7743fd50221db9f072307147f111fbbbc745b35499aa32e8d6":
         return "模型启动文件缺失，请重新安装。"
-    var args = ["-I", "-B", script, "--manifest-sha", sha, "--parent-pid", str(OS.get_process_id())]
-    if OS.execute(python, args, false) <= 0:
+    var args = ["--manifest-sha", sha, "--parent-pid", str(OS.get_process_id())]
+    if OS.execute(native, args, false) <= 0:
         return "无法启动本机模型，请检查安装。"
     deadline = now + 90000
     return ""

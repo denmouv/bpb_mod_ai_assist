@@ -180,10 +180,9 @@ func launch(operation, sha, body = null):
     if issue != "":
         finish(issue)
         return
-    var python = launcher.root.plus_file("core/python/pythonw.exe")
-    var script = launcher.root.plus_file("core/api/weight_tool.py")
+    var native = launcher.root.plus_file("core/p3.exe")
     var file = File.new()
-    if not file.file_exists(python) or not file.file_exists(script):
+    if not file.file_exists(native) or file.get_sha256(native) != "b4a2ade8a3ecae7743fd50221db9f072307147f111fbbbc745b35499aa32e8d6":
         finish("权重工具缺失，请重新安装 AI 辅助。")
         return
     var folder = Directory.new()
@@ -205,8 +204,8 @@ func launch(operation, sha, body = null):
         if file.get_sha256(path+".npz") != sha:
             finish("权重摘要不符，已拒绝保存。")
             return
-    var args = ["-I", "-B", script, "--manifest-sha", launcher.sha, "--action", operation, "--digest", sha, "--request", nonce]
-    if OS.execute(python, args, false) <= 0:
+    var args = ["--manifest-sha", launcher.sha, "--action", operation, "--digest", sha, "--request", nonce]
+    if OS.execute(native, args, false) <= 0:
         finish("无法启动本机权重校验工具。")
         return
     poll_at = OS.get_ticks_msec() + 120
@@ -231,7 +230,7 @@ func _process(_delta):
     if now < poll_at:
         return
     poll_at = now + 150
-    var path = INBOX.plus_file(("runtime-" if action == "runtime" else "") + token + ".json")
+    var path = INBOX.plus_file(("runtime-" if action in ["runtime","uninstall"] else "") + token + ".json")
     var file = File.new()
     if not file.file_exists(path):
         if now >= deadline:
@@ -257,6 +256,8 @@ func _process(_delta):
     scan()
     if action == "runtime":
         finish("运行环境安装完成。可选择模型，重启游戏后生效。" if installed else "安装回执已收到，但清单校验未通过，请重新安装。")
+    elif action == "uninstall":
+        finish(doc.message if not installed else "仍检测到运行环境，请重启游戏后检查。")
     elif action == "save":
         if local.get(digest) != SIZE or file.get_sha256(LIBRARY.plus_file(digest+".npz")) != digest:
             finish("无法核实保存结果，请检查文件。")
@@ -272,7 +273,7 @@ func _process(_delta):
 
 func finish(message):
     download.close()
-    if action == "runtime":
+    if action in ["runtime","uninstall"]:
         message = runtime.cleanup(self, message)
         if message == "":
             return

@@ -150,8 +150,15 @@ func refresh(message):
     line(149)
     button("本机  %d" % store.local.size(),48,161,162,"local","",not online)
     button("天梯  %d" % store.catalog.size(),218,161,162,"online","",online)
+    button("卸载运行环境",546,161,198,"uninstall")
     button("刷新天梯",758,161,154,"refresh")
-    if confirm != "":
+    if confirm == "uninstall":
+        label("卸载 C++ 运行环境？",53,248,850,27,46)
+        label("移除内置模型、固定对手库与模拟器，保留个人权重、设置和游戏存档。",53,320,850)
+        label("如本局已启动 AI，请重启游戏，再从标题页打开设置卸载。",53,372,850)
+        button("取消",460,468,182,"back")
+        button("确认卸载",660,468,225,"confirm")
+    elif confirm != "":
         confirmation()
     else:
         rows()
@@ -230,6 +237,9 @@ func clicked(operation, sha):
     match operation:
         "close":
             modal.hide()
+        "uninstall":
+            confirm = "uninstall"
+            refresh("若要移除整个插件，卸载运行环境后再从管理器里卸载 AI 辅助。")
         "runtime":
             confirm = "runtime"
             refresh("请核对来源和文件大小，确认后才会下载并运行安装程序。")
@@ -254,7 +264,9 @@ func clicked(operation, sha):
             confirm = operation
             refresh("请核对权重名称及摘要。")
         "confirm":
-            if was == "runtime":
+            if was == "uninstall":
+                store.runtime.remove_environment(store)
+            elif was == "runtime":
                 store.runtime.start(store)
             elif selected != sha:
                 refresh("选择已变化，请重试。")
@@ -297,10 +309,10 @@ func import_selected(path):
 
 func setup_runtime(message):
     line(99)
-    label("安装本机运行环境",51,124,820,27,46)
-    label("来源    GitHub · denmouv/bpb_mod_ai_assist · v1.1.2",51,188,844).hint_tooltip = store.runtime.URL
-    label("文件    BPB-AI-P3-1.1.2-Runtime.exe",51,231,840)
-    label("大小    " + size_text(store.runtime.size) + "    请预留至少 1.5 GB 可用空间。",51,274,855)
+    label("安装 C++ 运行环境",51,124,820,27,46)
+    label("来源    GitHub · denmouv/bpb_mod_ai_assist · v1.1.3",51,188,844).hint_tooltip = store.runtime.URL
+    label("文件    BPB-AI-P3-1.1.3-Runtime.exe",51,231,840)
+    label("大小    " + size_text(store.runtime.size) + "    需 AVX2，FP16 另需 F16C。预留 1.5 GB。",51,274,855)
     label("安装程序未签名。下载后将核对发行版 SHA256，通过才会在后台运行。",51,318,860)
     label("SHA256  " + store.runtime.SHA,51,358,862,18)
     if store.busy:

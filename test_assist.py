@@ -303,8 +303,15 @@ def godot(port):
                 if name.endswith("/provider.gd"):
                     assert body.count(b"127.0.0.1:8765/decide") == 1
                     body = body.replace(b":8765/decide", f":{port}/decide".encode())
+                if name.endswith(("/launcher.gd","/weight_store.gd")):
+                    tool = "launch.py" if name.endswith("launcher.gd") else "weight_tool.py"
+                    location = "root" if tool == "launch.py" else "launcher.root"
+                    body = body.replace(b"core/p3.exe", b"core/python/pythonw.exe")
+                    installed = hashlib.sha256((home / "core/python/pythonw.exe").read_bytes()).hexdigest()
+                    body = body.replace(b"b4a2ade8a3ecae7743fd50221db9f072307147f111fbbbc745b35499aa32e8d6", installed.encode())
+                    body = body.replace(b'["--manifest-sha"', f'["-I", "-B", {location}.plus_file("core/api/{tool}"), "--manifest-sha"'.encode())
                 if name == RUNTIME:
-                    assert body.count(b"OS.execute(") == 1
+                    assert body.count(b"OS.execute(") == 2
                     body = body.replace(
                         b"OS.execute(",
                         b'Engine.get_main_loop().root.get_node("WeightFixture").mock_execute(',

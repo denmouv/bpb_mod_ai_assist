@@ -116,7 +116,7 @@ func poll(store):
         return
     if status == HTTPClient.STATUS_CONNECTED and not sent:
         sent = true
-        if client.request(HTTPClient.METHOD_GET, path, ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.1.2"]) != OK:
+        if client.request(HTTPClient.METHOD_GET, path, ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.1.3"]) != OK:
             store.finish("无法发送下载请求。")
         return
     if status != HTTPClient.STATUS_BODY and status != HTTPClient.STATUS_CONNECTED:

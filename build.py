@@ -28,11 +28,11 @@ MEMBERS = [
         "runtime_install",
     )
 ]
-VERSION = "1.1.2"
-PLACEHOLDER = b"__BPB_P3_MANIFEST_SHA256__"
+VERSION = "1.1.3"
+PLACEHOLDER = b"a6e58136c75c2fce2eaed280e87bf3c43c195e0265d7b3ae29b4dca15ffe3a0f"
 RUNTIME = "files/mods/ai_assist/runtime_install.gd"
-RUNTIME_SHA = b"__BPB_P3_RUNTIME_SHA256__"
-RUNTIME_BYTES = b"__BPB_P3_RUNTIME_BYTES__"
+RUNTIME_SHA = b"86e82fdd06bf0078ed5f2a9ec83731813f086db760c196e0ca4dd52d733fd08d"
+RUNTIME_BYTES = b"14012928"
 
 
 def sources():
@@ -88,10 +88,10 @@ def build(output, manifest_sha, runtime_sha, runtime_bytes):
     output.mkdir(parents=True, exist_ok=True)
     path = output / f"ai_assist-{VERSION}.zip"
     with ZipFile(path, "w") as package:
-        for member in ("README.md", *MEMBERS, "mod.json"):
+        for member in ("README.md", "mod.json", *MEMBERS):
             info = ZipInfo(member)
-            info.create_system = 3
-            info.external_attr = 0o100644 << 16
+            info.create_system = 0
+            info.external_attr = 0o600 << 16
             package.writestr(info, files[member])
     return path
 
@@ -107,6 +107,8 @@ if __name__ == "__main__":
     if args.update:
         (ROOT / "mod.json").write_bytes(manifest(sources()))
     pins = (args.manifest_sha, args.runtime_sha, args.runtime_bytes)
+    if not any(pins) and not args.update:
+        pins = (PLACEHOLDER.decode(), RUNTIME_SHA.decode(), int(RUNTIME_BYTES))
     if all(pin is not None for pin in pins):
         result = build(args.out, *pins)
         print(result, hashlib.sha256(result.read_bytes()).hexdigest())
