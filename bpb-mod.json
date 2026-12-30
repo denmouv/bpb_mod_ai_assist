@@ -1,10 +1,10 @@
 {
   "schema": "bpb.mod.v1",
   "id": "ai_assist",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "name": "AI 辅助",
   "author": "denmouv",
-  "description": "自动购物、整理背包、开战并跳过结算。选好收割者的开局后，在商店点「自动」，点「停止」随时接管。",
+  "description": "自动购物、整理背包、开战并跳过结算。战前会用合成锁调整争用材料的配方。在商店点「自动」开始，点「停止」接管。",
   "base_game_version": "1.1.10",
   "license": "LicenseRef-Author",
   "permissions": [
@@ -13,10 +13,10 @@
     "process"
   ],
   "hot_reload": false,
-  "sha256": "729bd492262fc68e9625606773584f2393c47e4eb144aa908875d2f0513b5522",
+  "sha256": "15da67cdd76859aa8f164fa17bbb1c5ee43ad6569ae95d0a71d6d90e7562d821",
   "runtime": {
-    "bytes": 10989056,
-    "sha256": "8ff18e67244939d53c4f09dbd4cca5e9d16b2d306bda14cd257eb2c610eaacbb",
+    "bytes": 11038208,
+    "sha256": "6ba2ff793c7746ac76b9f6b45c41352a1885781a28cb5bbf00b14274095b357b",
     "bundled": true
   }
 }

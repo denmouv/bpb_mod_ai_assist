@@ -56,3 +56,10 @@ class TestShop:
 
     func getRerollCost():
         return 1
+
+
+class Crafting:
+    extends Node
+    var updatePending = false
+    var itemsAvailablePending = []
+    var itemsRemovedPending = []

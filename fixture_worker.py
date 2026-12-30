@@ -17,7 +17,7 @@ if path := os.environ.get("BPB_ASSIST_G432"):
     ):
         raise ValueError("G432 截图夹具摘要不符")
 ENGINE = b"p3 fixture"
-MANIFEST = b'{"version":"1.2.0","fake":true}'
+MANIFEST = b'{"version":"1.3.0","fake":true}'
 PAYLOAD = b"mock-package" * 128000
 
 
@@ -143,6 +143,8 @@ class Worker:
         assert payload["layout_schema"] == "bpb.arrange.v1"
         assert payload["mode"] == "assist"
         state = payload["state"]
+        assert isinstance(state["bindings"], list) and isinstance(state["special_bindings"], list)
+        assert all("neighbors" in row and "recipe_products" in row for row in state["board"])
         result = dict(
             identity,
             schema="bpb.action.v1",

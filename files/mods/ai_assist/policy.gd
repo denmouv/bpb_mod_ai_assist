@@ -104,7 +104,10 @@ func _legal(state, action):
         "freeze":
             return action.size() == 3 and not state.choose_one and row.can_freeze
         "lock":
-            return action.size() == 3 and row.can_lock
+            if action.size() == 3:
+                return row.can_lock
+            return (action.size()==5 and row.can_lock and row.has("cells") and row.uid==action.get("uid")
+                and typeof(action.get("locked"))==TYPE_BOOL and row.locked!=action.locked and p==1)
         "sell", "trade":
             return (action.size() == 3 and not row.locked and (not row.has("cells") or row.can_store)
                 and (row.tradable and state.trade_active if kind == "trade" else row.can_sell and not row.tradable))
@@ -235,7 +238,7 @@ func visible_choices(state, actions):
 
 
 func marks(state, decision, require_score = true):
-    if not decision.get("phase") in ["entry", "shop", "layout", "combat"]:
+    if not decision.get("phase") in ["entry", "shop", "layout", "recipe", "combat"]:
         return null
     if require_score and decision.phase in ["layout", "combat"] and score_line(decision).empty():
         return null
@@ -259,3 +262,42 @@ func score_line(decision):
     if not _int_in(count, 100001) or count == 0 or not _int_in(wins, count + 1) or not _int_in(size, 11) or size == 0:
         return ""
     return "%d 选 1 · 胜率 %.1f%%（%d 场）" % [size, 100.0 * wins / count, count]
+
+
+func review(host,actions,decision):
+    var state = host.current
+    var visible = visible_choices(state, actions)
+    if visible == null or visible.empty():
+        host._fail("模型操作与当前盘面不符，请重试。")
+        return
+    var choice = visible[0]
+    var phase = decision.get("phase","")
+    if phase == "entry" and (not choice.type in ["store_all","lock"] or (choice.type == "lock"
+        and (choice.size()!=3 or not target(state,choice).locked or target(state,choice).has("cells")))):
+        host._fail("进店整理指令不符。")
+        return
+    if (phase == "layout") != (visible.size()==1 and choice.type=="arrange") or (phase=="layout" and decision.get("confidence")!=null):
+        host._fail("整盘摆放协议不符。")
+        return
+    if (phase in ["combat","recipe"]):
+        if actions.size()!=1 or not host.recipes.approve(host,choice,decision):
+            host._fail("尚未核验本轮配方或整盘结果，未开战。")
+            return
+    elif host.layout_round != -1 or choice.type == "combat" or (choice.type == "lock" and phase != "entry"):
+        host._fail("操作与当前合成阶段不符，已停止。")
+        return
+    var highlights = marks(state, decision)
+    if highlights == null:
+        host._fail("模型选择概率无效。")
+        return
+    host.choices = visible
+    host.phase = phase
+    host.frames.highlight(host,highlights,choice)
+    host.run.hint_tooltip = score_line(decision) if phase in ["layout","combat"] else ""
+    if phase == "recipe":
+        host.run.hint_tooltip = "准备锁定合成材料" if choice.locked else "准备解锁合成材料"
+    if phase == "combat" and decision.get("recipe_unresolved",false):
+        host.run.hint_tooltip += " · 合成冲突未解决，保留原配方"
+        push_warning("AI 辅助：未找到可核验的改锁路径，保留原配方。")
+    if host.auto_play:
+        host._schedule()

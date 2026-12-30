@@ -120,18 +120,7 @@ func _pick(host, step):
     if not host.steps.focus_item(item):
         return "wait"
     if step.kind == "lock":
-        if not item.canBeLocked():
-            item.loseFocus()
-            return "error"
-        var locked = item.isLocked()
-        if locked:
-            item.unlockCombining()
-        else:
-            item.lockCombining()
-            game.onItemLocked()
-        game.cancelSwitch()
-        item.loseFocus()
-        return "ok" if item.isLocked() != locked else "error"
+        return "ok" if host.steps.toggle_lock(game,item,not item.isLocked()) else "error"
     item.pickup()
     if game.draggedItem != item:
         return "error"

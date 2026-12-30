@@ -1,4 +1,4 @@
-"""1.2.0 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
+"""1.3.0 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
 
 import io
 import json
@@ -28,7 +28,7 @@ def fake_engine(root):
         sha256=sha(PAYLOAD),
         size=len(PAYLOAD),
         name="p3-runtime.bin",
-        version="1.2.0",
+        version="1.3.0",
         manifest=sha(MANIFEST),
         native=sha(ENGINE),
         weights=DEFAULT_SHA,
@@ -39,6 +39,9 @@ def fake_engine(root):
 
 def test_package(tmp_path):
     engine = fake_engine(tmp_path)
+    for name in pack.PUBLIC:
+        if name.endswith((".gd", ".py")):
+            assert len((pack.ROOT / name).read_bytes().splitlines()) <= 400, name
     out = tmp_path / "dist"
     receipt = (engine / "receipt.json").read_bytes()
     lock = pack.build(out, engine=engine)
@@ -53,7 +56,7 @@ def test_package(tmp_path):
     with ZipFile(original) as z, ZipFile(runtime) as r:
         assert set(z.namelist()) == {*pack.MEMBERS, pack.PAYLOAD, "mod.json", "README.md"}
         spec = json.loads(z.read("mod.json"))
-        assert spec["version"] == lock["version"] == "1.2.0"
+        assert spec["version"] == lock["version"] == "1.3.0"
         assert z.read(pack.PAYLOAD) == PAYLOAD
         assert len(r.namelist()) == len(spec["files"])
         for entry in spec["files"]:
@@ -62,7 +65,7 @@ def test_package(tmp_path):
             assert sha(data) == entry["sha256"] and len(data) == entry["bytes"]
             assert b"__BPB" not in data
         code = b"\n".join(z.read(key) for key in pack.MEMBERS)
-        manual = z.read(pack.PREFIX + "interactions.gd")
+        manual = z.read(pack.PREFIX + "interactions.gd") + z.read(pack.PREFIX + "steps.gd")
         for gate in (b"canBeDropped()", b"canBeSold()", b"canBeLocked()", b"item.drop()"):
             assert gate in manual
         for privileged in (b"pushItemsToStorage(", b".gainGold(", b".spendGold(", b".sellItem("):
@@ -161,6 +164,15 @@ def test_godot(tmp_path):
     print(log)
     assert process.returncode == 0 and "AI_ASSIST checks=" in log
     assert "ERROR:" not in log and "FAILED:" not in log
+    before, after = json.loads((root / "recipe-pair.json").read_bytes())
+    assert before["bindings"][0]["product"] == 351 and after["bindings"][0]["product"] == 29
+    assert before["bindings"][0]["inputs"] == after["bindings"][0]["inputs"]
+    assert [r["gid"] for r in after["board"] if r["locked"]] == [3]
+    protected, resolved = json.loads((root / "special-pair.json").read_bytes())
+    assert protected["special_bindings"] == resolved["special_bindings"]
+    assert len(resolved["special_bindings"]) == 1
+    assert protected["bindings"] != resolved["bindings"]
+    assert [r["gid"] for r in resolved["board"] if r["locked"]] == [3]
     assert worker.counts.count("install") == 2
     assert set(worker.counts) >= {
         "save",
@@ -178,7 +190,7 @@ def test_receipt_mismatch(tmp_path):
     path = fake_engine(tmp_path)
     receipt = path / "receipt.json"
     raw = receipt.read_bytes()
-    receipt.write_bytes(pack.encode(dict(json.loads(raw), version="1.1.4")))
+    receipt.write_bytes(pack.encode(dict(json.loads(raw), version="1.2.0")))
     with pytest.raises(ValueError):
         pack.build(tmp_path / "out", engine=path)
     receipt.write_bytes(raw)

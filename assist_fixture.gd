@@ -191,7 +191,36 @@ class GemSlot:
         return open
 
 
+class Craftable:
+    var descriptor = {"recipes":[]}
+    var curRecipe
+    var bondedIngredients = []
+    var bondedBaseItem
+    var adjacent = []
+    var bags = []
+    var contents = []
+    var outline = []
+    var area = []
+    var cached = null
+    func getItemsInAffectedCells():
+        return area
+    func getItemsInAffectedCells_cached():
+        return area.duplicate() if cached==null else cached
+
+    func getNeighborItemsAndGems():
+        return adjacent
+    func getTouchedBags():
+        return bags
+    func getItemsInside():
+        return contents
+    func isBoundAsIngredient():
+        return bondedBaseItem != null
+    func isRecipeFinished():
+        return bondedIngredients.size()==curRecipe.getNumIngredients()
+
+
 class TestItem:
+    extends Craftable
     var game
     var bag = false
     var gid = 123
@@ -306,7 +335,7 @@ class TestItem:
         return allowed and not moving and game.draggedItem == null and game.inventoryEditMode in [0,1 if bag else 2]
 
     func getCollisionCells():
-        return [Vector2.ZERO, Vector2.RIGHT]
+        return [Vector2.ZERO, Vector2.RIGHT] if outline.empty() else outline
 
     func getExtensionCells():
         return getCollisionCells()
@@ -322,7 +351,7 @@ class TestItem:
     var weapon = false
 
     func getName():
-        return "Sample"
+        return {254:"Portable Altar",0:"Stone",68:"Storage Coffin",3:"Broom",10:"Whetstone",1:"Wooden Sword"}.get(gid,"Sample")
 
     func getTranslatedName(_one_line):
         return "样品"
@@ -349,7 +378,7 @@ class TestItem:
         return [sockets[0].gem]
 
     func getGemsNoNull():
-        return [] if sockets[0].isEmpty() else getGems()
+        return [] if sockets.empty() or sockets[0].isEmpty() else getGems()
 
     func getTopLeftCell():
         return occupiedCells[0]

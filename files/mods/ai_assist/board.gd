@@ -2,6 +2,8 @@ extends "res://mods/ai_assist/ui.gd"
 const Policy = preload("res://mods/ai_assist/policy.gd")
 const Steps = preload("res://mods/ai_assist/steps.gd")
 var steps = Steps.new()
+var recipes = preload("res://mods/ai_assist/recipes.gd").new()
+onready var crafting = get_node("/root/CraftingManager")
 var signature = ""
 var objects = []
 var capture_pending = false
@@ -69,7 +71,7 @@ func _reachable(item):
 
 
 func _snapshot():
-    if not _available():
+    if not _available() or not recipes.settled(crafting):
         return {}
     var state = {"round": game.curRound, "gold": game.getGold(), "class_id": game.curClass,
         "reroll_cost": shop.getRerollCost(), "choose_one": shop.chooseOneShop,
@@ -177,7 +179,7 @@ func _snapshot():
         row.sale = offer.onSale
         row.reserved = offer.reserved
         state.shop.append(row)
-    return state
+    return state if recipes.capture(crafting,state,owned) else {}
 
 
 func _identity():

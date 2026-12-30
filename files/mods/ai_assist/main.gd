@@ -54,6 +54,9 @@ func _process(_delta):
     _sync_strip()
     var now = OS.get_ticks_msec()
     launcher.maintain(now)
+    if recipes.pending != null:
+        recipes.tick(self,now)
+        return
     if not sequence.queue.empty():
         var result = sequence.tick(self,now)
         if result == "error":
@@ -85,6 +88,9 @@ func _process(_delta):
         _sync_strip()
         return
     if not _available():
+        if layout_round != -1:
+            _fail("战前核验被打断，已停止自动。")
+            return
         if cycle.transient(self):
             if settle == 0:
                 _cancel()
@@ -132,29 +138,7 @@ func _read():
 
 
 func _offer(actions, decision):
-    var visible = policy.visible_choices(current, actions)
-    if visible == null or visible.empty():
-        _fail("模型操作与当前盘面不符，请重试。")
-        return
-    choices = visible
-    phase = decision.get("phase", "")
-    if phase == "entry" and (not choices[0].type in ["store_all","lock"] or (choices[0].type == "lock" and not policy.target(current,choices[0]).locked)):
-        _fail("进店整理指令不符。")
-        return
-    if (phase == "layout") != (choices.size() == 1 and choices[0].type == "arrange") or (phase == "layout" and decision.get("confidence") != null):
-        _fail("整盘摆放协议不符。")
-        return
-    if (phase == "combat") != (choices[0].type == "combat") or (phase == "combat" and not _ready_to_fight()):
-        _fail("尚未核验本轮整盘结果，未开战。")
-        return
-    var marks = policy.marks(current, decision)
-    if marks == null:
-        _fail("模型选择概率无效。")
-        return
-    frames.highlight(self, marks, choices[0])
-    run.hint_tooltip = policy.score_line(decision) if phase in ["layout", "combat"] else ""
-    if auto_play:
-        _schedule()
+    policy.review(self,actions,decision)
 
 
 func _toggle_auto():
@@ -181,11 +165,11 @@ func _schedule():
 
 
 func _ready_to_fight():
-    return (layout_round == current.round and current.layer == 0 and not layout_assets.empty()
-        and arranger.verified(policy,layout_assets.before,layout_assets.plan,current))
+    return recipes.verified(self,current)
 
 
 func _stop():
+    recipes.clear()
     sequence.cancel(game)
     if auto_play and manual_layer >= 0 and game.inventoryEditMode != manual_layer:
         # 不在阻塞、玩家拖拽或已离开本店后排队执行切层。
@@ -221,6 +205,10 @@ func _execute():
         return
     _cancel()
     next_step = 0
+    if phase == "recipe":
+        if not recipes.apply(self,choice):
+            _fail("游戏未允许本次配方调整，已停止自动。")
+        return
     if choice.type in ["combat","reroll","freeze"]:
         if not steps.button(game,shop,choice,util):
             _fail("游戏拒绝操作，请手动检查盘面。")
@@ -300,7 +288,13 @@ func _verify_arrangement(now):
         if now >= witness.deadline:
             _fail("退回后仍不能确认完整物品状态，已停止自动。")
         return
+    if not recipes.stable(self,witness,after,now):
+        if now >= witness.deadline:
+            _fail("摆放后配方或实物未稳定，未开战。")
+        return
     if arranger.verified(policy, witness.before, witness.plan, after):
+        witness.stamp = recipes.stamp(after)
+        witness.erase("sample")
         layout_round = after.round
         layout_assets = witness
         arrangement = null
@@ -312,6 +306,9 @@ func _verify_arrangement(now):
 
 
 func _stale():
+    if layout_round != -1:
+        _fail("战前盘面或配方已改变，已停止自动。")
+        return
     if auto_play and current.get("round", game.curRound) == game.curRound:
         _cancel()
         next_step = 0
@@ -326,6 +323,9 @@ func _request():
         settle = OS.get_ticks_msec()+200
         return
     if not auto_play or not _read():
+        return
+    if layout_round != -1 and not _ready_to_fight():
+        _fail("战前盘面或配方复核失败。")
         return
     counter += 1
     ticket = "%d-%d" % [OS.get_ticks_msec(),counter]

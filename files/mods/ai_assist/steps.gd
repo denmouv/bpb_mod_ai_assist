@@ -72,6 +72,21 @@ func focus_item(item):
     return false
 
 
+# 对齐 Item._input 的 lock_combining 分支，包括锁定教学与取消开战。
+func toggle_lock(game,item,locked):
+    if not item.canBeLocked() or item.isLocked() == locked:
+        item.loseFocus()
+        return false
+    if locked:
+        item.lockCombining()
+        game.onItemLocked()
+    else:
+        item.unlockCombining()
+    game.cancelSwitch()
+    item.loseFocus()
+    return item.isLocked() == locked
+
+
 func button(game, shop, action, util):
     if not game.isShopActive() or game.isMenuOpen() or game.draggedItem != null:
         return false

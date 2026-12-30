@@ -34,6 +34,7 @@ func _run():
     var blocker = _add(root, TestGame.new(), "InputBlocker")
     _add(root, TestGame.new(), "ItemBook")
     _add(root, TestGame.new(), "CustomRules")
+    _add(root, Crafting.new(), "CraftingManager")
     game.STORAGEBOX.game = game
     _add(shop, Node.new(), "Reroll")
     var rope = _add(shop.get_node("Reroll"), TestRope.new(), "RerollRope")
@@ -204,7 +205,7 @@ func _run():
     if mod.choices.empty():
         quit(1)
         return
-    var witness = {"before":mod.current,"mode":"verify","plan":mod.choices[0].plan,"earliest":0,"deadline":0}
+    var witness = {"before":mod.current,"mode":"verify","plan":mod.choices[0].plan,"earliest":0,"deadline":OS.get_ticks_msec()+4000}
     mod._cancel()
     mod.next_step = 0
     game.STORAGEBOX.items.erase(owned)
@@ -212,6 +213,8 @@ func _run():
     owned.placed = true
     mod.arrangement = witness
     mod._verify_arrangement(OS.get_ticks_msec())
+    _check(mod.layout_round == -1, "wait for a second stable frame")
+    mod._verify_arrangement(OS.get_ticks_msec()+50)
     _check(mod.layout_round == game.curRound, "verified layout completed")
     mod.phase = "combat"
     mod._schedule()
@@ -235,6 +238,7 @@ func _run():
     var actions = load("res://action_probe.gd").new()
     mod.set_process(false)
     yield(actions.run(self, mod), "completed")
+    load("res://recipe_probe.gd").new().run(self,mod)
     mod.set_process(true)
     mod.delay = 10.0
     _prime(mod, {"type":"combat","probability":1})
@@ -381,6 +385,8 @@ func _prime(mod, action):
             bench.append({"uid":other.uid,"index":other.index,"gid":other.gid})
         mod.layout_assets = {"before":mod.current,"plan":{"placements":[pose],"storage":bench}}
         mod.layout_round = mod.current.round
+        mod.layout_assets.stamp = mod.recipes.stamp(mod.current)
+        decision.expected_bindings = mod.current.bindings
         decision["count"] = 1000
         decision["wins"] = 613
         decision["candidates"] = 10
