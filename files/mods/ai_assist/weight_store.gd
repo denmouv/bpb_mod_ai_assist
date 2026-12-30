@@ -5,7 +5,13 @@ const Download = preload("res://mods/ai_assist/weight_download.gd")
 const SIZE = 455612
 const LIBRARY = "user://bpb_ai_weights"
 const INBOX = "user://bpb_ai_inbox"
-const ZERO = "0000000000000000000000000000000000000000000000000000000000000000"
+const REMOVED = "user://bpb_ai_removed_114"
+const NAMES = "user://bpb_ai_weight_names.cfg"
+var prepared = false
+var last_message = ""
+var migrating = false
+var labels = ConfigFile.new()
+var pending_name = ""
 var launcher
 var installed = false
 var runtime = preload("res://mods/ai_assist/runtime_install.gd").new()
@@ -66,7 +72,9 @@ func scan():
     local.clear()
     installed = launcher.check_install() == ""
     problem = launcher.configure()
-    current = "" if problem != "" else (launcher.expected if launcher.kind == "npz" else launcher.kind)
+    current = launcher.expected
+    if File.new().file_exists(NAMES) and labels.load(NAMES) != OK:
+        push_warning("AI 辅助：无法读取权重名称。")
     var dir = Directory.new()
     if not dir.dir_exists(LIBRARY):
         return
@@ -87,11 +95,40 @@ func scan():
     dir.list_dir_end()
 
 
+func prepare(force = false):
+    if busy:
+        return
+    scan()
+    last_message = ""
+    prepared = false
+    if not installed:
+        if not force and File.new().file_exists(REMOVED):
+            finish("组件已清理。")
+            return
+        runtime.start(self,"install")
+    elif launcher.legacy:
+        busy = true
+        migrating = true
+        launch("use" if local.has(launcher.DEFAULT_SHA) else "restore",launcher.DEFAULT_SHA)
+    elif not selected_valid():
+        finish("请在本地列表选择可用的权重。")
+    else:
+        prepared = true
+        emit_signal("changed","")
+
+
+func selected_valid():
+    return installed and current != "" and local.get(current) == SIZE and File.new().get_sha256(LIBRARY.plus_file(current+".npz")) == current
+
+
 func fetch(sha = ""):
     if busy:
         return
     if sha != "" and (not hexadecimal(sha) or not catalog.has(sha) or local.has(sha)):
         emit_signal("changed", "只允许下载已审核的未安装权重。")
+        return
+    if sha == launcher.DEFAULT_SHA:
+        choose("restore",sha)
         return
     digest = sha
     if sha == "":
@@ -114,6 +151,7 @@ func received(body):
     if body.size() != SIZE or not catalog.has(digest) or body.size() != catalog[digest].bytes:
         finish("下载大小与审核目录不符。")
         return
+    pending_name = catalog[digest].name + " · " + catalog[digest].version
     launch("save", digest, body)
 
 
@@ -146,32 +184,30 @@ func import_local(path):
         emit_signal("changed", "该权重已在本机列表中。SHA256 " + sha.left(14) + "…")
         return
     busy = true
+    pending_name = path.get_file().get_basename()
     launch("save",sha,data)
 
 
-func choose(operation, sha = ZERO):
+func choose(operation,sha):
     if busy:
         return
     scan()
-    if not installed and operation == "http" and sha == ZERO:
-        finish("已选择本机 HTTP。请先启动本机服务，再点击自动。" if launcher.choose_http() else "无法保存本机 HTTP 配置。")
-        return
-    if operation in ["use", "delete"]:
-        if not hexadecimal(sha) or not local.has(sha) or sha == current or current == "":
-            emit_signal("changed", "本机权重不存在、正在使用或当前配置未知。")
+    if operation in ["use","delete"]:
+        if not hexadecimal(sha) or not local.has(sha) or sha == current or (operation == "delete" and current == ""):
+            emit_signal("changed", "该权重不存在或正在使用。")
             return
         if operation == "use" and local[sha] != SIZE:
             emit_signal("changed", "权重大小异常，不能使用。")
             return
-    elif not operation in ["builtin","http"] or sha != ZERO:
-        emit_signal("changed", "未知的权重操作。")
+    elif operation != "restore" or sha != launcher.DEFAULT_SHA or local.has(sha):
+        emit_signal("changed", "无效的权重操作。")
         return
     busy = true
     launch(operation, sha)
 
 
 func launch(operation, sha, body = null):
-    if not busy or not hexadecimal(sha) or not operation in ["use","save","delete","http","builtin"]:
+    if not busy or not hexadecimal(sha) or not operation in ["use","save","delete","restore"]:
         finish("无效的本机工具请求。")
         return
     action = operation
@@ -180,11 +216,7 @@ func launch(operation, sha, body = null):
     if issue != "":
         finish(issue)
         return
-    var native = launcher.root.plus_file("core/p3.exe")
     var file = File.new()
-    if not file.file_exists(native) or file.get_sha256(native) != "b4a2ade8a3ecae7743fd50221db9f072307147f111fbbbc745b35499aa32e8d6":
-        finish("权重工具缺失，请重新安装 AI 辅助。")
-        return
     var folder = Directory.new()
     if not folder.dir_exists(INBOX) and folder.make_dir_recursive(INBOX) != OK:
         finish("无法建立权重暂存目录。")
@@ -204,8 +236,8 @@ func launch(operation, sha, body = null):
         if file.get_sha256(path+".npz") != sha:
             finish("权重摘要不符，已拒绝保存。")
             return
-    var args = ["--manifest-sha", launcher.sha, "--action", operation, "--digest", sha, "--request", nonce]
-    if OS.execute(native, args, false) <= 0:
+    var args = ["--manifest-sha", launcher.MANIFEST_SHA, "--action", operation, "--digest", sha, "--request", nonce]
+    if OS.execute(launcher.engine(), args, false) <= 0:
         finish("无法启动本机权重校验工具。")
         return
     poll_at = OS.get_ticks_msec() + 120
@@ -224,20 +256,21 @@ func _process(_delta):
         if now >= runtime.cleanup_at:
             finish(runtime.cleanup_message)
         return
-    if runtime.verifying:
-        runtime.verify_next(self)
+    if runtime.copying:
+        runtime.next_chunk(self)
         return
     if now < poll_at:
         return
     poll_at = now + 150
-    var path = INBOX.plus_file(("runtime-" if action in ["runtime","uninstall"] else "") + token + ".json")
+    var path = INBOX.plus_file(("runtime-" if action in ["install","remove"] else "") + token + ".json")
     var file = File.new()
     if not file.file_exists(path):
         if now >= deadline:
             finish("工具回执超时，结果未知。请重新打开设置确认。")
         return
     if file.open(path, File.READ) != OK:
-        finish("无法读取本次工具回执。")
+        if now >= deadline:
+            finish("无法读取本次工具回执。")
         return
     if file.get_len() > 8192:
         file.close()
@@ -254,35 +287,68 @@ func _process(_delta):
         finish("操作失败。"+doc.message.left(160))
         return
     scan()
-    if action == "runtime":
-        finish("运行环境安装完成。可选择模型，重启游戏后生效。" if installed else "安装回执已收到，但清单校验未通过，请重新安装。")
-    elif action == "uninstall":
-        finish(doc.message if not installed else "仍检测到运行环境，请重启游戏后检查。")
-    elif action == "save":
-        if local.get(digest) != SIZE or file.get_sha256(LIBRARY.plus_file(digest+".npz")) != digest:
-            finish("无法核实保存结果，请检查文件。")
+    if action == "install":
+        prepared = selected_valid()
+        if prepared and file.file_exists(REMOVED):
+            Directory.new().remove(REMOVED)
+        finish("模型已就绪。" if prepared else "准备失败，请检查权重或重试。")
+    elif action == "remove":
+        if installed:
+            finish("组件仍在使用，请重启游戏再清理。")
             return
-        finish("权重已保存。请在本机列表点击「使用」。SHA256 " + digest.left(14) + "…")
+        if file.open(REMOVED, File.WRITE) != OK:
+            finish("已清理，但无法记录状态。")
+            return
+        file.close()
+        prepared = false
+        finish("组件已清理，保留个人权重和设置。")
+    elif action in ["save","restore"]:
+        if local.get(digest) != SIZE or file.get_sha256(LIBRARY.plus_file(digest+".npz")) != digest:
+            finish("权重校验失败。")
+            return
+        if migrating:
+            discard_receipt()
+            launch("use",launcher.DEFAULT_SHA)
+            return
+        if clean(pending_name,164):
+            labels.set_value("labels",digest,pending_name)
+            if labels.save(NAMES) != OK:
+                push_warning("AI 辅助：无法保存权重名称。")
+        finish("权重已保存，请点击「使用」。")
     elif action == "delete":
-        finish("删除完成。" if not local.has(digest) else "无法核实删除结果。")
-    elif current != (digest if action == "use" else action):
-        finish("工具已返回，当前选择不符，请重新检查。")
+        if local.has(digest):
+            finish("无法核实删除结果。")
+            return
+        if labels.has_section_key("labels",digest):
+            labels.erase_section_key("labels",digest)
+            if labels.save(NAMES) != OK:
+                push_warning("AI 辅助：无法更新权重名称。")
+        finish("已删除本地权重。")
     else:
-        finish("已更新选择。请重启游戏后使用新设置。")
+        prepared = current == digest and selected_valid()
+        finish("已更新当前权重。" if prepared else "当前权重与选择不符。")
+
+
+func discard_receipt():
+    var dir = Directory.new()
+    for ext in [".npz",".json"]:
+        var path = INBOX.plus_file(token + ext)
+        if dir.file_exists(path) and dir.remove(path) != OK:
+            push_warning("AI 辅助：暂存文件清理失败。")
+    token = ""
 
 
 func finish(message):
     download.close()
-    if action in ["runtime","uninstall"]:
+    if action in ["install","remove"]:
         message = runtime.cleanup(self, message)
         if message == "":
             return
     elif hexadecimal(token, 32):
-        var dir = Directory.new()
-        for ext in [".npz",".json"]:
-            var path = INBOX.plus_file(token + ext)
-            if dir.file_exists(path) and dir.remove(path) != OK:
-                message += " 暂存文件清理失败。"
+        discard_receipt()
+    migrating = false
+    pending_name = ""
+    last_message = message
     token = ""
     busy = false
     action = ""

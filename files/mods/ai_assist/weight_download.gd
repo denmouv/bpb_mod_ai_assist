@@ -12,7 +12,6 @@ var checked
 var deadline
 var expected
 var body
-var runtime = false
 var count = 0
 var idle_until = 0
 
@@ -41,7 +40,7 @@ func release(url):
 func redirect(url):
     if typeof(url) != TYPE_STRING or url.length() > 16384 or url.left(8).to_lower() != "https://":
         return false
-    if release(url) and not runtime:
+    if release(url):
         return true
     var split_at = url.find("/",8)
     if split_at <= 8 or not url.substr(8,split_at-8).to_lower() in ASSETS:
@@ -58,14 +57,10 @@ func redirect(url):
 func begin(store, url):
     listing = url == ""
     retries = 0
-    runtime = store.action == "runtime"
     count = 0
     idle_until = OS.get_ticks_msec() + 45000
-    deadline = OS.get_ticks_msec() + (1800000 if runtime else 45000)
-    if runtime and url != store.runtime.URL:
-        store.finish("运行环境地址不符。")
-        return
-    if not listing and not runtime and not release(url):
+    deadline = OS.get_ticks_msec() + 45000
+    if not listing and not release(url):
         store.finish("只允许 GitHub 发行版的权重文件。")
         return
     connect_url(store, LIST_URL if listing else url)
@@ -86,12 +81,12 @@ func connect_url(store, url):
     path = url.substr(split_at)
     client = HTTPClient.new()
     client.blocking_mode_enabled = false
-    client.read_chunk_size = 262144 if runtime else 32768
+    client.read_chunk_size = 32768
     sent = false
     checked = false
     expected = -1
     if client.connect_to_host(domain, 443, true, true) != OK:
-        store.finish("无法连接 HTTPS 服务。")
+        store.finish("无法连接天梯，请检查网络。")
 
 
 func location(headers):
@@ -109,20 +104,20 @@ func poll(store):
         store.finish("下载超时，请检查网络后重试。")
         return
     if client.poll() != OK:
-        store.finish("HTTPS 请求失败，请检查连接与证书。")
+        store.finish("请求失败，请检查连接与证书。")
         return
     var status = client.get_status()
     if status in [HTTPClient.STATUS_RESOLVING,HTTPClient.STATUS_CONNECTING,HTTPClient.STATUS_REQUESTING]:
         return
     if status == HTTPClient.STATUS_CONNECTED and not sent:
         sent = true
-        if client.request(HTTPClient.METHOD_GET, path, ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.1.3"]) != OK:
+        if client.request(HTTPClient.METHOD_GET, path, ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.1.4"]) != OK:
             store.finish("无法发送下载请求。")
         return
     if status != HTTPClient.STATUS_BODY and status != HTTPClient.STATUS_CONNECTED:
         store.finish("下载连接失败，请检查网络与证书。")
         return
-    var limit = store.runtime.size if runtime else (LIMIT if listing else store.SIZE)
+    var limit = LIMIT if listing else store.SIZE
     if not checked:
         if not client.has_response():
             return
@@ -130,7 +125,7 @@ func poll(store):
         var headers = client.get_response_headers()
         if code in [301,302,303,307,308]:
             var destination = location(headers)
-            var allowed = (runtime and destination == store.runtime.URL) or redirect(destination)
+            var allowed = redirect(destination)
             if listing or retries >= 3 or not allowed:
                 store.finish("下载地址重定向不符合要求。")
                 return
@@ -138,7 +133,7 @@ func poll(store):
             connect_url(store, destination)
             return
         if code != 200:
-            store.finish("下载服务返回 HTTP %d。" % code)
+            store.finish("下载请求失败（%d）。" % code)
             return
         expected = client.get_response_body_length()
         if expected == 0 or expected > limit or (not listing and expected > 0 and expected != limit):
@@ -156,23 +151,16 @@ func poll(store):
             if count > limit or (expected > 0 and count > expected):
                 store.finish("下载超过大小限制，已停止。")
                 return
-            if runtime:
-                if not store.runtime.append(store, chunk, count):
-                    return
-            else:
-                body.append_array(chunk)
+            body.append_array(chunk)
             if expected > 0 and count == expected:
                 break
-            if not runtime or OS.get_ticks_msec() >= until or client.get_status() != HTTPClient.STATUS_BODY:
+            if OS.get_ticks_msec() >= until or client.get_status() != HTTPClient.STATUS_BODY:
                 return
         if expected <= 0 or count < expected:
             return
-    if count == 0 or (expected > 0 and count != expected) or (runtime and count != limit):
+    if count == 0 or (expected > 0 and count != expected):
         store.finish("下载内容不完整。")
         return
     var data = body
     close()
-    if runtime:
-        store.runtime.verify(store)
-    else:
-        store.received(data)
+    store.received(data)

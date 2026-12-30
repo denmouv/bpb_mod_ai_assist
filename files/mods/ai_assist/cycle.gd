@@ -26,17 +26,12 @@ func tick(host, now):
         return
     if game.state == game.State.Combat:
         var event = result_event(host)
-        if event == "" or is_instance_valid(host.http):
+        if event == "":
             return
-        if host.launcher.kind == "http":
-            host.provider.send(host, event, result_state(game))
-        elif event == "survival":
+        if event == "survival":
             host._close()
         else:
             advance(host, event)
-        return
-    if is_instance_valid(host.http):
-        host._fail("结算界面已变化，已停止。")
         return
     if not host._available():
         return
@@ -66,12 +61,6 @@ func result_event(host):
     if combat.phase == combat.Phase.RoundResultSkippable:
         return "round_result"
     return ""
-
-
-func result_state(game):
-    return {"round":game.curRound, "class_id":game.curClass, "loadout":game.curLoadout,
-        "mode":game.curMode, "wins":game.wins, "losses":game.losses, "tries":game.tries,
-        "survival":game.survivalMode}
 
 
 func advance(host, event):

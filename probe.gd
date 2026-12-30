@@ -74,48 +74,21 @@ func _run():
     yield(self, "idle_frame")
     _check(mod.popup.visible and not mod.run.disabled and mod.run.text == "自动", "shop auto entry")
     _check(mod.popup.rect_size == Vector2(286,56) and mod.popup.get_child_count() == 5, "only auto delay controls")
-    mod.launcher.sha = "invalid"
-    mod.run.emit_signal("pressed")
-    _check(not mod.auto_play and mod.http == null and "清单" in mod.run.hint_tooltip, "mismatched core refused")
-    mod.launcher.sha = mod.MANIFEST_SHA
-    var slow = _add(main, HTTPRequest.new(), "SlowProbe")
-    slow.timeout = 1
-    _check(mod.launcher.probe(slow, "http://127.0.0.1:" + OS.get_environment("TEST_SLOW_PORT")) == OK, "probe busy service")
-    yield(create_timer(0.5), "timeout")
-    mod.launcher.observe(slow)
-    var busy = yield(slow, "request_completed")
-    _check(mod.launcher.connected and busy[0] == HTTPRequest.RESULT_TIMEOUT, "slow service connected")
-    mod._health(busy[0], busy[1], busy[3])
-    slow.queue_free()
-    _check(mod.launcher.deadline == 0 and "8766" in mod.run.hint_tooltip, "slow service never starts another instance")
-    mod._health(HTTPRequest.RESULT_SUCCESS, 200, "{}".to_utf8())
-    _check(not mod.p3_ready and mod.http == null and "版本" in mod.run.hint_tooltip, "foreign service receives no state")
-    var cold = _add(main, HTTPRequest.new(), "ColdProbe")
-    cold.timeout = 3
-    _check(mod.launcher.probe(cold, "http://127.0.0.1:" + OS.get_environment("TEST_COLD_PORT")) == OK, "probe unserved port")
-    mod.launcher.observe(cold)
-    var response = yield(cold, "request_completed")
-    _check(mod.launcher.absent(response[0]), "Windows connection refused result " + str(response[0]))
-    mod._health(response[0], response[1], response[3])
-    cold.queue_free()
-    var limit = mod.launcher.deadline
-    mod._health(HTTPRequest.RESULT_CANT_CONNECT, 0, PoolByteArray())
-    _check(limit > OS.get_ticks_msec() and limit == mod.launcher.deadline, "cold start only once")
-    _check(mod.launcher.start_once(limit) != "", "cold start timeout")
-    mod._close()
+    var fixture = _add(root, load("res://weight_probe.gd").new(), "WeightFixture")
+    fixture.seed_profile()
     load("res://skin_probe.gd").new().verify(self, mod)
     mod.delay = 10.0
     mod.run.emit_signal("pressed")
-    _check(mod.run.clicks == 2 and mod.credits.clicks == 0 and mod.auto_play and mod.http != null, "native auto click isolated")
+    _check(mod.run.clicks == 1 and mod.credits.clicks == 0 and mod.auto_play and mod.preparing, "native auto click isolated")
     _check(mod.run.text == "停止", "stop caption")
     _check(mod._snapshot().board[0].has("uid"), "P3 instance")
     _check(mod._snapshot().board[0].gems_ids == [null] and mod._snapshot().health == 25, "P3 slots")
     _check(mod.policy.score_line({"count":1000,"wins":687,"candidates":10}).find("68.7%") >= 0, "win rate")
     for _step in range(80):
         yield(create_timer(0.05), "timeout")
-        if mod.http == null:
+        if not mod.auto_play or not mod.choices.empty():
             break
-    _check(mod.auto_play and mod.p3_ready and mod.launcher.deadline == 0 and not mod.choices.empty() and mod.next_step > OS.get_ticks_msec(), "mock P3 response and countdown")
+    _check(mod.auto_play and mod.launcher.ready and not mod.launcher.waiting and not mod.choices.empty() and mod.next_step > OS.get_ticks_msec(), "mock P3 response and countdown")
     _check(mod.policy.marks(mod.current, {"phase":"layout","highlights":[]}) == null, "no fake odds")
     _check(mod.policy.marks(mod.current, {"phase":"shop","highlights":[{"type":"buy","slot":99,"probability":1}]}) == null, "invalid highlight")
     var event = InputEventMouseButton.new()
@@ -200,7 +173,7 @@ func _run():
     game.STORAGEBOX.items.append(owned)
     mod.run.emit_signal("pressed")
     for _i in range(100):
-        yield(self, "idle_frame")
+        yield(create_timer(0.01),"timeout")
         if mod.next_step > 0:
             break
     _check(mod.phase == "layout" and mod.next_step >= OS.get_ticks_msec() + 2900, "initial three second review")
@@ -217,6 +190,9 @@ func _run():
     _check(mod.phase == "layout" and mod.next_step >= resumed + 3000 and mod.next_step >= OS.get_ticks_msec() + 2900, "full review after two blocked frames")
     _check(mod.layout_round == -1, "preview is not a completed layout")
     # 模拟已落位盘面，核验通过后才允许开战按普通延迟执行。
+    if mod.choices.empty():
+        quit(1)
+        return
     var witness = {"before":mod.current,"mode":"verify","plan":mod.choices[0].plan,"earliest":0,"deadline":0}
     mod._cancel()
     mod.next_step = 0
@@ -233,11 +209,13 @@ func _run():
     owned.bag = false
     mod.delay = 1.0
     mod.run.emit_signal("pressed")
+    for i in range(3):
+        yield(self,"idle_frame")
     var first = mod.ticket
     _check(not mod._valid({"schema":"bpb.action.v1","request_id":"other","actions":[],"advice":"ok"}), "wrong id")
     _check(not mod._valid({"schema":"bpb.action.v1","request_id":first,"actions":[],"advice":3}), "bad advice")
     mod.run.emit_signal("pressed")
-    _check(mod.popup.visible and mod.http == null and mod.ticket == "", "stop cancels request, strip remains")
+    _check(mod.popup.visible and not mod.launcher.waiting and mod.ticket == "", "stop cancels request, strip remains")
     load("res://arrange_probe.gd").new().run(self, mod.policy, mod.arranger, mod.steps)
     var actions = load("res://action_probe.gd").new()
     yield(actions.run(self, mod.steps), "completed")
@@ -352,8 +330,7 @@ func _run():
     yield(self, "idle_frame")
     _check(mod.frames.rows[0].node == rope.tag.sprite, "return to standard rope")
     mod._close()
-    yield(load("res://provider_probe.gd").new().run(self, mod), "completed")
-    var fixture = _add(root, load("res://weight_probe.gd").new(), "WeightFixture")
+    yield(load("res://ipc_probe.gd").new().run(self, mod), "completed")
     yield(fixture.run(self, mod), "completed")
     game.draggedItem = sword
     yield(self, "idle_frame")

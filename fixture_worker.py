@@ -1,0 +1,171 @@
+"""只处理临时目录中的合成资源和请求，不执行任何二进制。"""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import threading
+import time
+
+WEIGHT = b"G432" * (455612 // 4)
+if path := os.environ.get("BPB_ASSIST_G432"):
+    WEIGHT = Path(path).read_bytes()
+    if (
+        hashlib.sha256(WEIGHT).hexdigest()
+        != "6b3a21b39f85bc9aaf7e77c84272b7d4784bcb4b5fa3ff9125c45fb12ffc20ca"
+    ):
+        raise ValueError("G432 截图夹具摘要不符")
+ENGINE = b"p3 fixture"
+MANIFEST = b'{"version":"1.1.4","fake":true}'
+PAYLOAD = b"mock-package" * 128000
+
+
+def sha(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def save(path, obj):
+    tmp = path.with_suffix(".fixture")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf8")
+    tmp.replace(path)
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf8"))
+
+
+class Worker:
+    def __init__(self, root):
+        self.root = root.resolve()
+        self.game = self.root / "背包 乱斗"
+        self.core = self.game / "bpb_ai/core"
+        self.calls = self.root / "calls"
+        self.calls.mkdir()
+        self.sessions = {}
+        self.done = threading.Event()
+        self.failure = None
+        self.counts = []
+
+    def loop(self):
+        try:
+            while not self.done.is_set():
+                for call in self.calls.glob("*.json"):
+                    self.dispatch(read(call))
+                    call.unlink()
+                for folder, identity in list(self.sessions.items()):
+                    if (folder / "stop").exists():
+                        del self.sessions[folder]
+                        self.counts.append("stopped")
+                    elif (folder / "request.json").exists():
+                        self.decide(folder, identity)
+                time.sleep(0.004)
+        except BaseException as error:
+            self.failure = error
+
+    def dispatch(self, call):
+        home = Path(call["home"]).resolve()
+        assert home.is_relative_to(self.root) and home.name == "AI_Assist_Test"
+        inbox = home / "bpb_ai_inbox"
+        weights = home / "bpb_ai_weights"
+        config = home / "bpb_ai_provider.json"
+        args = call["args"]
+        assert len(args) % 2 == 0 and call["blocking"] is False
+        flags = dict(zip(args[::2], args[1::2], strict=True))
+        token = flags.get("--request", flags.get("--session"))
+        assert re.fullmatch("[a-f0-9]{32}", token)
+        path = Path(call["path"])
+        op = flags.get("--action", "serve")
+        self.counts.append(op)
+        ok = True
+        receipt = inbox / f"{token}.json"
+        if op in ("install", "remove"):
+            assert path == inbox / f"runtime-{token}.exe" and path.read_bytes() == PAYLOAD
+            assert args == ["--game", self.game.as_posix(), "--request", token, "--action", op]
+            receipt = inbox / f"runtime-{token}.json"
+            if op == "install":
+                self.core.mkdir(exist_ok=True, parents=True)
+                (self.core / "p3.exe").write_bytes(ENGINE)
+                (self.core / "release.json").write_bytes(MANIFEST)
+                weights.mkdir(exist_ok=True)
+                (weights / (sha(WEIGHT) + ".npz")).write_bytes(WEIGHT)
+                if not config.exists() or read(config)["kind"] != "npz":
+                    save(config, {"kind": "npz", "sha256": sha(WEIGHT)})
+            else:
+                (self.core / "p3.exe").unlink()
+                (self.core / "release.json").unlink()
+        else:
+            assert path == self.core / "p3.exe" and path.read_bytes() == ENGINE
+            assert flags["--manifest-sha"] == sha(MANIFEST)
+            if op == "serve":
+                assert flags.keys() == {"--session", "--parent-pid", "--manifest-sha"}
+                assert int(flags["--parent-pid"]) == call["pid"]
+                folder = home / "bpb_ai_ipc" / token
+                folder.mkdir(parents=True)
+                digest = read(config)["sha256"]
+                identity = dict(
+                    ok=True,
+                    model="A2A-P3" if digest == sha(WEIGHT) else "A2A-P3-custom",
+                    generation=432 if digest == sha(WEIGHT) else 0,
+                    sha256=digest,
+                    layout_schema="bpb.arrange.v1",
+                )
+                self.sessions[folder] = identity
+                save(folder / "health.json", dict(identity, manifest_sha=sha(MANIFEST)))
+                return
+            assert flags.keys() == {"--request", "--manifest-sha", "--action", "--digest"}
+            digest = flags["--digest"]
+            assert re.fullmatch("[a-f0-9]{64}", digest)
+            target = weights / (digest + ".npz")
+            if op == "save":
+                raw = (inbox / f"{token}.npz").read_bytes()
+                ok = raw.startswith(b"TEST") and sha(raw) == digest and len(raw) == 455612
+                if ok:
+                    target.write_bytes(raw)
+            elif op == "restore":
+                assert digest == sha(WEIGHT)
+                target.write_bytes(WEIGHT)
+            elif op == "use":
+                assert sha(target.read_bytes()) == digest
+                save(config, {"kind": "npz", "sha256": digest})
+            elif op == "delete":
+                assert read(config).get("sha256") != digest
+                target.unlink()
+            else:
+                raise ValueError(op)
+        save(receipt, dict(ok=ok, message="ok" if ok else "invalid model"))
+
+    def decide(self, folder, identity):
+        request = folder / "request.json"
+        payload = read(request)
+        request.unlink()
+        assert payload["schema"] == "bpb.decision.v1"
+        assert payload["layout_schema"] == "bpb.arrange.v1"
+        assert payload["mode"] == "assist"
+        state = payload["state"]
+        result = dict(
+            identity,
+            schema="bpb.action.v1",
+            request_id=payload["request_id"],
+            advice="模拟决策",
+            phase="combat",
+            highlights=[],
+            wins=613,
+            count=1000,
+            candidates=10,
+            actions=[dict(type="combat", probability=1)],
+        )
+        if not state["board"]:
+            item, bag = [
+                {key: row[key] for key in ("index", "uid", "gid")} for row in state["storage"]
+            ]
+            plan = dict(
+                schema="bpb.arrange.v1",
+                round=state["round"],
+                placements=[dict(bag, x=2, y=1, rot=270)],
+                storage=[item],
+            )
+            result.update(phase="layout", actions=[dict(type="arrange", plan=plan, probability=1)])
+        assert not (folder / "response.json").exists()
+        save(folder / "response.json", result)
+        self.counts.append("response")
