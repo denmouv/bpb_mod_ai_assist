@@ -1,4 +1,4 @@
-"""1.5.0 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
+"""1.5.1 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
 
 import io
 import json
@@ -56,7 +56,7 @@ def test_package(tmp_path):
     with ZipFile(original) as z, ZipFile(runtime) as r:
         assert set(z.namelist()) == {*pack.MEMBERS, pack.PAYLOAD, "mod.json", "README.md"}
         spec = json.loads(z.read("mod.json"))
-        assert spec["version"] == lock["version"] == "1.5.0"
+        assert spec["version"] == lock["version"] == "1.5.1"
         assert z.read(pack.PAYLOAD) == PAYLOAD
         assert len(r.namelist()) == len(spec["files"])
         for entry in spec["files"]:
@@ -116,7 +116,7 @@ def runtime(root):
             dst.writestr(name, body)
 
 
-def test_godot(tmp_path):
+def run_godot_fixture(tmp_path, script, marker):
     root = tmp_path.resolve()
     (root / "project.godot").write_text(
         'config_version=4\n[application]\nconfig/name="AI_Assist_Test"\n'
@@ -147,7 +147,7 @@ def test_godot(tmp_path):
                 "--path",
                 root,
                 "--script",
-                "res://probe.gd",
+                "res://" + script,
             ],
             cwd=root,
             timeout=45,
@@ -164,10 +164,15 @@ def test_godot(tmp_path):
     raw = process.stdout + process.stderr
     log = raw.decode("gbk", errors="replace")
     print(log)
-    assert process.returncode == 0 and "AI_ASSIST checks=" in log
+    assert process.returncode == 0 and marker in log
     # Exact environment-only startup diagnostic reproduced with original 1.4.1.
     checked = log.replace("ERROR: Couldn't initialize DirectInput. Error: -2147467259", "DIRECTINPUT_BASELINE:")
     assert "ERROR:" not in checked and "FAILED:" not in checked
+    return root, worker, log
+
+
+def test_godot(tmp_path):
+    root, worker, _ = run_godot_fixture(tmp_path,"probe.gd","AI_ASSIST checks=")
     before, after = json.loads((root / "recipe-pair.json").read_bytes())
     assert before["bindings"][0]["product"] == 351 and after["bindings"][0]["product"] == 29
     assert before["bindings"][0]["inputs"] == after["bindings"][0]["inputs"]
@@ -195,6 +200,10 @@ def test_godot(tmp_path):
         "response",
         "remove",
     }
+
+
+def test_room_carry(tmp_path):
+    _, _, log = run_godot_fixture(tmp_path,"carry_probe.gd","ROOM_AUTO_CARRY checks=34 failed=0")
 
 
 def test_receipt_mismatch(tmp_path):

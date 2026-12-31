@@ -27,7 +27,7 @@ func get_status():
 
 
 func request(method, path, headers):
-    var expected = ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.5.0"]
+    var expected = ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.5.1"]
     if domain == "bpb.iotun.com" and path == "/api/ai-weights":
         expected += ["Accept: application/vnd.bpb.weights.v2+json, application/json","Cache-Control: no-cache","Pragma: no-cache"]
     if method != HTTPClient.METHOD_GET or headers != expected:

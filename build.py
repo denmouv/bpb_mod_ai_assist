@@ -1,4 +1,4 @@
-"""构建 AI 辅助 1.4.1。复现发行包仅需公开源码和相同版本已核验的 ZIP。"""
+"""构建 AI 辅助 1.5.1。复现发行包仅需公开源码和相同版本已核验的 ZIP。"""
 
 import argparse
 import hashlib
@@ -9,7 +9,7 @@ import re
 from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 COMPONENT_VERSION = "1.5.0"
 ID = "ai_assist"
 BASE = f"{ID}-{VERSION}"
@@ -57,6 +57,7 @@ PUBLIC = [
     "socket_fixture.gd",
     "arrange_probe.gd",
     "probe.gd",
+    "carry_probe.gd",
     "skin_probe.gd",
     "weight_mock.gd",
     "weight_probe.gd",

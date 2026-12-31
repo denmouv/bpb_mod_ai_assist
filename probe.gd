@@ -3,13 +3,11 @@ extends "res://assist_fixture.gd"
 var failed = 0
 var count = 0
 
-
 func _check(ok, label):
     count += 1
     if not ok:
         print("FAILED: ", label)
         failed += 1
-
 
 func _add(parent, node, key):
     node.name = key
@@ -364,7 +362,7 @@ func _run():
     combat.show()
     yield(self, "idle_frame")
     _check(mod._snapshot().empty() and not mod.popup.visible, "combat")
-    _check(mod.bpb_can_unload() and mod.bpb_unload() and not game.is_connected("menu_close", mod, "_close"), "unload")
+    _check(mod.bpb_can_unload() and mod.bpb_unload() and not game.is_connected("menu_close", mod, "_menu_closed"), "unload")
     yield(self, "idle_frame")
     yield(self, "idle_frame")
     _check(not is_instance_valid(mod.weight_panel), "queued panel was freed")

@@ -163,19 +163,22 @@ class TestGame:
     var state = State.Title
     var warning
     var blocked = false
+    var menu_open = false
 
     func isRing(_item):
         return false
 
     func isSwitchToCombatPossible():
-        return true
+        return canSwitchToCombat and curMode!=Mode.Lobbies
 
     func isActive():
         return blocked
     var curRound = 3
     var curClass = 2
     var curLoadout = 1
-    var curMode = 1
+    enum Mode { Ranked, Unranked, Lobbies, Unselected, History }
+    var curMode = Mode.Unranked
+    var canSwitchToCombat = true
     var wins = 2
     var losses = 0
     var tries = 4
@@ -190,7 +193,7 @@ class TestGame:
         return ready_for_shop and state == State.Shop
 
     func isMenuOpen():
-        return false
+        return menu_open
 
 
 class TestItem:
@@ -203,3 +206,59 @@ class TestUtil:
     var time = 20.0
     var chineseFont1 = load("res://test.otf" if File.new().file_exists("res://test.otf") else "res://test.ttf")
     var chineseFont2 = load("res://title.ttf")
+
+
+# Synthetic room objects expose the original vanilla local-member Ready API.
+class TestRoomMember:
+    extends Reference
+    var readyForCombat = false
+
+
+class TestLobbyTimer:
+    extends Node
+    var timerActive = true
+    var remainingRoundTime = 45.0
+    var waitingLabel = Label.new()
+    var readyButton = Button.new()
+    var own
+    var ready_calls = 0
+
+    func _ready():
+        add_child(waitingLabel)
+        waitingLabel.hide()
+        add_child(readyButton)
+
+    func onReadyPressed():
+        ready_calls += 1
+        own.readyForCombat = not own.readyForCombat
+
+
+class TestRoomLobby:
+    extends Reference
+    var gameHasStarted = true
+    var memberData = {"local":TestRoomMember.new(),"other":TestRoomMember.new()}
+    var lobbyTimer
+    var active = true
+
+    func isInLobby():
+        return active
+
+    func isActiveMember():
+        return active
+
+    func isMe(key):
+        return key=="local"
+
+    func getOwnMemberData():
+        return memberData["local"]
+
+
+class TestRunDatabase:
+    extends Node
+    var lobbies = TestRoomLobby.new()
+
+    func _ready():
+        var timer = TestLobbyTimer.new()
+        timer.own = lobbies.getOwnMemberData()
+        lobbies.lobbyTimer = timer
+        add_child(timer)

@@ -13,7 +13,8 @@ onready var rules = get_node("/root/CustomRules")
 
 func _available():
     return (active and not combat.visible and game.draggedItem == null and
-        game.inventoryEditMode in [0,1,2] and steps.editable(self))
+        game.inventoryEditMode in [0,1,2] and steps.editable(self)
+        and steps.room_state(self) in ["normal","eligible"])
 
 
 func _item(item):
@@ -74,9 +75,13 @@ func _reachable(item):
 func _snapshot():
     if not _available() or not recipes.settled(crafting):
         return {}
+    var room = steps.room_state(self)
+    if not room in ["normal","eligible"]:
+        return {}
+    var finish = game.isSwitchToCombatPossible() and game.startCombatButton.enabled if room=="normal" else room=="eligible"
     var state = {"round": game.curRound, "gold": game.getGold(), "class_id": game.curClass,
         "reroll_cost": shop.getRerollCost(), "choose_one": shop.chooseOneShop,
-        "can_combat": game.isSwitchToCombatPossible() and game.startCombatButton.enabled and not shop.chooseOneShop, "trade_active": game.SELLBOX.tradeNode.isTradeActive(),
+        "can_combat": finish and not shop.chooseOneShop, "trade_active": game.SELLBOX.tradeNode.isTradeActive(),
         "shop": [], "board": [], "storage": []}
     capture_pending = false
     state.layer = game.inventoryEditMode

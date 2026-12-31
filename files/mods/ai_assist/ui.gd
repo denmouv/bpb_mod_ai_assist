@@ -25,7 +25,7 @@ var delay = 1.0
 
 func _ready():
     pause_mode = Node.PAUSE_MODE_PROCESS
-    game.connect("menu_close", self, "_close")
+    game.connect("menu_close", self, "_menu_closed")
     _install()
 
 

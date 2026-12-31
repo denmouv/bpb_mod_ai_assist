@@ -18,6 +18,8 @@ var next_check = 0
 var choices = []
 var current = {}
 var auto_play = false
+# Only a live, explicitly enabled room run may retain this intent.
+var room_auto_requested = false
 var next_step = 0
 var pending_since = 0
 var settle = 0
@@ -25,16 +27,13 @@ var launcher = preload("res://mods/ai_assist/launcher.gd").new()
 var layout_round = -1
 var phase = ""
 
-
 func _input(event):
-    if auto_play and event.is_pressed() and not event.is_echo() and not _strip_event(event):
+    if (auto_play or room_auto_requested) and event.is_pressed() and not event.is_echo() and not _strip_event(event):
         _close(true)
-
 
 func _notification(what):
-    if what == NOTIFICATION_WM_FOCUS_OUT and auto_play and active and is_instance_valid(popup):
+    if what == NOTIFICATION_WM_FOCUS_OUT and (auto_play or room_auto_requested) and active and is_instance_valid(popup):
         _close(true)
-
 
 func _sync_strip():
     # Shop visibility is independent of temporary native action blockers.
@@ -44,9 +43,9 @@ func _sync_strip():
     popup.visible = active and game.state == game.State.Shop and not game.isMenuOpen()
     if popup.visible:
         _position_strip()
-    run.text = "停止" if auto_play else "自动"
-    run.disabled = not auto_play and (arrangement != null or not _available())
-
+    var desired = auto_play or room_auto_requested
+    run.text = "停止" if desired else "自动"
+    run.disabled = not desired and (arrangement != null or not _available())
 
 func _process(_delta):
     if not _install():
@@ -54,6 +53,11 @@ func _process(_delta):
     _sync_strip()
     var now = OS.get_ticks_msec()
     launcher.maintain(now)
+    # The native room timer may end a shop even before our own Ready.
+    # Observe that boundary before processing any pending shop action.
+    if room_auto_requested and cycle.room_tick(self,now):
+        _sync_strip()
+        return
     if recipes.pending != null:
         recipes.tick(self,now)
         return
@@ -111,7 +115,6 @@ func _process(_delta):
     if next_step > 0 and now >= next_step:
         _execute()
 
-
 func _read():
     _cancel()
     current = _snapshot()
@@ -129,17 +132,20 @@ func _read():
     objects = _identity()
     return true
 
-
 func _offer(actions, decision):
     policy.review(self,actions,decision)
 
-
 func _toggle_auto():
-    if auto_play:
+    if auto_play or room_auto_requested:
         _close(true)
         return
     if not _available() or arrangement != null or (is_instance_valid(weight_panel) and weight_panel.store.busy):
         return
+    var room = steps.room_state(self)
+    if room!="normal":
+        if room!="eligible" or not cycle.arm_room(self):
+            return
+        room_auto_requested = true
     manual_layer = game.inventoryEditMode
     auto_play = true
     _sync_strip()
@@ -148,7 +154,6 @@ func _toggle_auto():
     preparing = true
     run.hint_tooltip = "正在准备模型…"
 
-
 func _schedule():
     var duration = delay
     # 预览可能被动画或输入阻塞中断。仅已核验整盘后的开战可免去重复等待。
@@ -156,10 +161,8 @@ func _schedule():
         duration = max(3.0, delay)
     next_step = OS.get_ticks_msec() + int(duration * 1000)
 
-
 func _ready_to_fight():
     return mounts.pending==null and recipes.verified(self,current) and mounts.complete(current)
-
 
 func _stop(pause_shop):
     launcher.interrupt(self,pause_shop and not preparing)
@@ -172,6 +175,7 @@ func _stop(pause_shop):
             push_warning("AI 辅助：当前无法交还原编辑层，请手动切层。")
     launcher.check_pause(self)
     manual_layer = -1
+    room_auto_requested = false
     snapshot_since = 0
     layout_assets = {}
     auto_play = false
@@ -183,8 +187,8 @@ func _stop(pause_shop):
     settle = 0
     next_step = 0
     cycle.waiting = false
+    cycle.reset_room()
     _sync_strip()
-
 
 func _execute():
     if not auto_play:
@@ -206,6 +210,8 @@ func _execute():
             _fail("游戏未允许本次配方调整，已停止自动。")
         return
     if choice.type in ["combat","reroll","freeze"]:
+        if cycle.handle_room_combat(self,choice):
+            return
         if not steps.button(game,shop,choice,util):
             _fail("游戏拒绝操作，请手动检查盘面。")
             return
@@ -222,7 +228,6 @@ func _execute():
         return
     if not sequence.begin(self,choice):
         _fail("操作目标已改变，请重新检查。")
-
 
 func _execute_arrangement(choice):
     if is_instance_valid(game.gridStorage) and game.gridStorage.visible:
@@ -255,7 +260,6 @@ func _execute_arrangement(choice):
     var now = OS.get_ticks_msec()
     arrangement = {"before": before, "plan": plan, "mode": "verify", "earliest": now + 100, "deadline": now + 4000}
 
-
 func _stop_arrangement(before, plan):
     # Hard failure never continues to combat. Only a known unchanged asset
     # set can use native return-to-storage; hidden engine state is not rolled back.
@@ -271,7 +275,6 @@ func _stop_arrangement(before, plan):
     var now = OS.get_ticks_msec()
     arrangement = {"before": before, "plan": plan, "mode": "rollback", "earliest": now + 100, "deadline": now + 4000}
     _sync_strip()
-
 
 func _verify_arrangement(now):
     if now < arrangement.earliest:
@@ -303,7 +306,6 @@ func _verify_arrangement(now):
     if now >= witness.deadline:
         _stop_arrangement(witness.before, witness.plan)
 
-
 func _stale():
     if layout_round != -1:
         _fail("战前盘面或配方已改变，已停止自动。")
@@ -315,7 +317,6 @@ func _stale():
     else:
         _fail(STALE)
 
-
 func _request():
     if auto_play and is_instance_valid(game.gridStorage) and game.gridStorage.visible:
         game.gridStorage.close()
@@ -323,6 +324,8 @@ func _request():
         return
     if not auto_play or not _read():
         return
+    if room_auto_requested:
+        cycle.finish_room_handoff(self)
     if layout_round != -1 and not recipes.verified(self,current):
         _fail("战前盘面或配方复核失败。")
         return
@@ -330,10 +333,8 @@ func _request():
     ticket = "%d-%d" % [OS.get_ticks_msec(),counter]
     launcher.request(self)
 
-
 func _valid(reply):
     return typeof(reply) == TYPE_DICTIONARY and reply.get("schema") == "bpb.action.v1" and reply.get("layout_schema") == LAYOUT_SCHEMA and reply.get("request_id") == ticket and typeof(reply.get("actions")) == TYPE_ARRAY and typeof(reply.get("advice")) == TYPE_STRING and reply.advice.length() <= 800 and not reply.advice.strip_edges().empty()
-
 
 func _cancel():
     if launcher.waiting:
@@ -344,27 +345,33 @@ func _cancel():
     choices = []
     frames.clear()
 
-
 func _fail(message):
     _close()
     run.hint_tooltip = message
     push_warning("AI 辅助：" + message)
 
+func _menu_closed():
+    # Only an observed same-room native boundary may close transient UI
+    # without erasing explicit Auto. Normal mode unchanged.
+    if room_auto_requested and cycle.room_boundary(self):
+        cycle.pause_room(self)
+        _sync_strip()
+        return
+    _close()
 
 func _close(pause_shop = false):
+    room_auto_requested = false
     if not is_instance_valid(popup):
         return
     _stop(pause_shop)
     _cancel()
     _sync_strip()
 
-
 func _panel():
     if not is_instance_valid(weight_panel):
         weight_panel = preload("res://mods/ai_assist/weight_panel.gd").new()
         add_child(weight_panel)
         weight_panel.setup(self)
-
 
 func bpb_configure():
     if not active or not _install():
@@ -376,7 +383,7 @@ func bpb_configure():
 
 
 func bpb_can_unload():
-    return not auto_play and launcher.closing.empty() and (not is_instance_valid(weight_panel) or not weight_panel.store.busy)
+    return not auto_play and not room_auto_requested and launcher.closing.empty() and (not is_instance_valid(weight_panel) or not weight_panel.store.busy)
 
 
 func bpb_unload():
@@ -388,6 +395,6 @@ func bpb_unload():
     active = false
     set_process(false)
     set_process_input(false)
-    game.disconnect("menu_close", self, "_close")
+    game.disconnect("menu_close", self, "_menu_closed")
     _close()
     return true

@@ -49,6 +49,75 @@ func editable(host):
         and not host.blocker.isActive() and not pulling(game.rerollRope))
 
 
+# Lobby mode has no ordinary StartCombatButton. Use the native timer's own
+# Ready callback only for the current local member, after final board validation.
+func _room_context(host):
+    var db = host.get_node_or_null("/root/RunDatabase")
+    if not is_instance_valid(db) or not is_instance_valid(db.lobbies):
+        return {}
+    var lobby = db.lobbies
+    if not lobby.isInLobby() or not lobby.isActiveMember() or not lobby.gameHasStarted:
+        return {}
+    var own = null
+    for key in lobby.memberData:
+        if lobby.isMe(key):
+            if own != null:
+                return {}
+            own = lobby.memberData[key]
+    if not is_instance_valid(own) or typeof(own.readyForCombat)!=TYPE_BOOL:
+        return {}
+    if own != lobby.getOwnMemberData():
+        return {}
+    var timer = lobby.lobbyTimer
+    if not is_instance_valid(timer) or not timer.has_method("onReadyPressed"):
+        return {}
+    return {"lobby":lobby,"own":own,"timer":timer}
+
+
+func _ready_button_enabled(button):
+    if not is_instance_valid(button) or not button.is_visible_in_tree():
+        return false
+    # Actual LobbyTimer.tscn ReadyButton is a FocusGrabbingTextureButton;
+    # its native enable()/disable() write TextureButton.disabled. Unknown fails closed.
+    for property in button.get_property_list():
+        if property.name=="disabled":
+            var value = button.get("disabled")
+            return typeof(value)==TYPE_BOOL and not value
+    return false
+
+
+func room_state(host):
+    var game = host.game
+    if game.curMode!=game.Mode.Lobbies:
+        return "normal"
+    var context = _room_context(host)
+    if context.empty():
+        return "waiting"
+    var timer = context.timer
+    if context.own.readyForCombat:
+        return "ready"
+    if (game.state!=game.State.Shop or not game.canSwitchToCombat or game.draggedItem!=null
+        or not timer.timerActive or not (timer.remainingRoundTime>0)
+        or not is_instance_valid(timer.waitingLabel) or timer.waitingLabel.visible
+        or not _ready_button_enabled(timer.readyButton)):
+        return "waiting"
+    return "eligible"
+
+
+func room_ready(host):
+    if (room_state(host)!="eligible" or not editable(host) or host.game.inventoryEditMode!=0
+        or host.shop.chooseOneShop or host.phase!="combat" or not host._ready_to_fight()):
+        return false
+    var context = _room_context(host)
+    if context.empty() or context.own.readyForCombat:
+        return false
+    context.timer.onReadyPressed()
+    # The native callback sets own Ready synchronously; it does not start battle.
+    var after = _room_context(host)
+    return (not after.empty() and after.lobby==context.lobby and after.timer==context.timer
+        and after.own==context.own and after.own.readyForCombat)
+
+
 func change_layer(host,mode):
     var game = host.game
     if not mode in [0,1,2] or not editable(host) or game.draggedItem != null:
