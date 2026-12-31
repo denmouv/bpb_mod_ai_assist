@@ -10,8 +10,8 @@ var rollback = false
 var error = ""
 
 
-func _step(kind, item = null, action = {}, slot = null):
-    queue.append({"kind":kind, "item":item, "action":action, "slot":slot})
+func _step(kind, item = null, action = {}, slot = null, normal = false):
+    queue.append({"kind":kind, "item":item, "action":action, "slot":slot, "normal":normal})
 
 
 func begin(host, action, undo = false):
@@ -45,6 +45,21 @@ func begin(host, action, undo = false):
         var target = host._node(action)
         if not is_instance_valid(target):
             return false
+        if action.has("enable"):
+            var plan = host.policy.shop_enable.plan(host.policy,before,action)
+            if plan == null:
+                return false
+            var pending = []
+            for kind in ["store","place"]:
+                var operations = plan.stores if kind == "store" else plan.places
+                for pose in operations:
+                    var item = host._node(pose)
+                    if not is_instance_valid(item) or str(item.get_instance_id()) != pose.uid or item.getIndex() != pose.gid:
+                        return false
+                    pending.append({"kind":kind,"item":item,"action":{} if kind=="store" else pose,"slot":null,"normal":true})
+            queue += pending
+            _step(origin,target,action,null,true)
+            return true
         if origin in ["sell","trade"] and target.placed:
             _step("store",target)
         if origin in ["socket","unsocket"]:
@@ -54,7 +69,7 @@ func begin(host, action, undo = false):
             var socket = owner.sockets[int(action.socket)]
             _step(origin,target if origin == "socket" else socket.getGem(),action,socket)
         else:
-            _step(origin,target,action)
+            _step(origin,target,action,null,action.get("disable",false))
     return true
 
 
@@ -113,10 +128,12 @@ func _allowed(host,step):
 func _pick(host, step):
     var item = step.item
     var game = host.game
+    if step.normal and not host.steps.change_layer(host,0):
+        return "error"
     if not _allowed(host,step):
         return "error"
     var target = host.steps.layer(item)
-    if step.kind == "store" or step.action.has("x") or game.inventoryEditMode != 0:
+    if not step.normal and (step.kind == "store" or step.action.has("x") or game.inventoryEditMode != 0):
         if not host.steps.change_layer(host,target) or not _allowed(host,step):
             return "error"
     if step.kind == "unsocket" and step.slot.getItem().isMovingBack():
@@ -136,6 +153,8 @@ func _drop(host,step):
     var game = host.game
     if not is_instance_valid(hand) or game.draggedItem != hand or hand != step.item:
         return false
+    if step.normal and game.inventoryEditMode != 0:
+        return false
     var item = hand
     var box = game.SELLBOX
     var selling = step.kind in ["sell","trade"]
@@ -153,7 +172,7 @@ func _drop(host,step):
     elif placed:
         var inv = game.PLAYER.INVENTORY
         var a = step.action
-        if game.inventoryEditMode != host.steps.layer(item):
+        if game.inventoryEditMode != (0 if step.normal else host.steps.layer(item)):
             return false
         var turns = (int(a.rot/90)-int(item.getFaceDirection())+4)%4
         for _turn in range(turns):

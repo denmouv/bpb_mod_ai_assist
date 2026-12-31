@@ -3,6 +3,11 @@ extends Reference
 const TYPES = ["buy", "freeze", "reroll", "combat", "place", "store", "lock", "sell", "store_all", "arrange", "trade", "socket", "unsocket"]
 # P3 decoder.execution.REPLACED_ON_DROP (backend also validates its actual set).
 const REPLACED_ON_DROP = [263, 353, 432, 455]
+var shop_enable = preload("res://mods/ai_assist/shop_enable.gd").new()
+
+
+func _replaced(gid):
+    return gid in REPLACED_ON_DROP
 
 
 func _int_in(n, size):
@@ -130,10 +135,13 @@ func _legal(state, action):
         "unsocket":
             return action.size() == 4 and row.can_unsocket and _int_in(action.get("socket"), row.gems_ids.size()) and row.gems_ids[int(action.socket)] != null
         "store":
-            return action.size() == 3 and row.can_store and row.has("cells")
+            var merchant = action.size()==4 and typeof(action.get("disable"))==TYPE_BOOL and action.disable
+            return (action.size() == 3 or merchant) and row.can_store and row.has("cells")
         "place":
             if not row.can_place or row.has("cells"):
                 return false
+    if action.has("enable"):
+        return kind in ["buy","place"] and action.size()==7 and shop_enable.plan(self,state,action)!=null
     if action.size() != 6 or not _int_in(action.get("x"), 9) or not _int_in(action.get("y"), 7):
         return false
     if not _int_in(action.get("rot"), 271) or not action.rot in [0, 90, 180, 270]:

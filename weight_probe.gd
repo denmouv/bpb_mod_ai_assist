@@ -24,7 +24,7 @@ func run(test, mod):
     var panel = mod.weight_panel
     var store = panel.store
     var original = mod.launcher.DEFAULT_SHA
-    test._check(store.installed and store.prepared and not store.busy, "reuse verified 1.4.0 components")
+    test._check(store.installed and store.prepared and not store.busy, "reuse verified 1.5.0 components")
     test._check(panel.modal.visible and store.current == original and urls.empty(), "only explicit refresh goes online")
     var row = {"bot_id":1, "name":"霜火", "version":"2026.12.30", "url":SOURCE, "bytes":455612, "sha256":sha}
     var doc = {"schema":"bpb.weights.v1","weights":[row]}
@@ -33,6 +33,25 @@ func run(test, mod):
         var invalid = doc.duplicate(true)
         invalid.weights[0][key] = {"status":"pending","bytes":455613,"bot_id":1.5,"url":"http://github.com/owner/app","sha256":sha.to_upper(),"version":3}[key]
         test._check(store.decode(invalid) == null, "malformed or pending " + key)
+    var official = {"bot_id":null,"name":"收割者随机开","version":"1132.0.0",
+        "url":"https://github.com/denmouv/bpb_ai_weights/releases/download/v1132.0.0/a2a-p3-g1132.npz",
+        "bytes":455612,"sha256":"cb005421c12c7c0c7a2f27bfb02a42f7ae9bf8b28e4b79c2f4e6f786ae8b817a","origin":"official"}
+    var ladder = row.duplicate()
+    ladder.origin = "ladder"
+    var v2 = {"schema":"bpb.weights.v2","weights":[official,ladder]}
+    test._check(store.decode(v2).size() == 2, "official and ladder typed separately")
+    for key in ["bot_id","origin","url","version"]:
+        var invalid = v2.duplicate(true)
+        invalid.weights[0][key] = {"bot_id":5,"origin":"unknown","url":SOURCE,"version":"1133.0.0"}[key]
+        test._check(store.decode(invalid) == null, "reject official mismatch " + key)
+    var old_typed = {"schema":"bpb.weights.v1","weights":[official]}
+    test._check(store.decode(old_typed) == null, "legacy row cannot pretend ranked id")
+    var bad_ladder = v2.duplicate(true)
+    bad_ladder.weights[1].bot_id = null
+    test._check(store.decode(bad_ladder) == null, "ladder id must be real positive")
+    var ambiguous = v2.duplicate(true)
+    ambiguous.weights[1].sha256 = official.sha256
+    test._check(store.decode(ambiguous) == null, "no ambiguous typed digest")
     var download = store.download
     for url in [SOURCE+"?s=1",SOURCE+"#bad",SOURCE.replace(".npz",".exe"),SOURCE.replace("abc-user","a@b"),SOURCE.replace("bpb_test",".."),SOURCE.replace("Weights","%2f")]:
         test._check(not download.release(url), "release allowlist")
@@ -57,6 +76,26 @@ func run(test, mod):
     panel.clicked("refresh","")
     yield(await_done(test, store), "completed")
     test._check(store.catalog.has(sha) and urls.back() == "https://bpb.iotun.com/api/ai-weights", "catalog request")
+    replies = [{"body":JSON.print({"schema":"bpb.weights.v2","weights":[official]}).to_utf8()}]
+    panel.clicked("refresh","")
+    yield(await_done(test, store), "completed")
+    test._check(store.catalog.size() == 1 and store.catalog.has(official.sha256) and not store.catalog.has(sha), "refresh replaces stale list")
+    test._check(store.display_name(official.sha256,"旧名字") == "收割者随机开", "official display exact")
+    replies = [{"code":503}]
+    panel.clicked("refresh","")
+    yield(await_done(test, store), "completed")
+    test._check(store.catalog.size() == 1 and "503" in panel.status.text and not store.catalog_fresh, "refresh error retains previous catalogue")
+    store.fetch(official.sha256)
+    test._check(not store.busy, "failed refresh cannot authorize a new download")
+    replies = [{"body":JSON.print({"schema":"bpb.weights.v2","weights":[official]}).to_utf8(),
+        "headers":["X-BPB-Official-State: stale"]}]
+    panel.clicked("refresh","")
+    yield(await_done(test, store), "completed")
+    test._check("暂未更新" in panel.status.text and store.catalog.has(official.sha256), "server stale version explicit")
+    replies = [{"body":JSON.print(doc).to_utf8()}]
+    panel.clicked("refresh","")
+    yield(await_done(test, store), "completed")
+    test._check(store.catalog.has(sha) and not store.catalog.has(official.sha256), "old server V1 fallback")
     panel.clicked("download",sha)
     test._check(panel.confirm == "download" and not store.busy, "download confirmation")
     replies = [{"body":data,"size":data.size()+1}]
@@ -80,6 +119,14 @@ func run(test, mod):
     test._check(store.current == sha and mod.bpb_can_unload(), "verified selection")
     store.choose("delete",sha)
     test._check(not store.busy and store.local.has(sha), "active file protected")
+    panel.clicked("local","")
+    panel.clicked("delete",sha)
+    var can_delete = false
+    for item in panel.controls:
+        if item is Button and item.get_meta("action") == "confirm":
+            can_delete = true
+    test._check(panel.confirm == "disable-and-delete" and can_delete and not store.busy, "explicit active disable/delete confirmation")
+    panel.clicked("back","")
     panel.clicked("delete",original)
     panel.clicked("confirm",original)
     yield(await_done(test,store),"completed")
@@ -94,6 +141,50 @@ func run(test, mod):
     panel.clicked("confirm",sha)
     yield(await_done(test, store), "completed")
     test._check(store.local.size() == 1, "remove non-current weights")
+    panel.clicked("delete",original)
+    test._check(panel.confirm == "disable-and-delete" and not store.busy, "sole selected weight confirmation")
+    # Negative path: after atomic disabled-state write, deletion failure retains exact file.
+    file.open("res://deny-delete", File.WRITE)
+    file.close()
+    panel.clicked("confirm",original)
+    yield(await_done(test,store),"completed")
+    test._check(store.launcher.disabled and store.current == "" and store.local.has(original) and not store.prepared,
+        "failed delete leaves AI disabled and file present")
+    var fault_dir = Directory.new()
+    test._check(fault_dir.open(ProjectSettings.globalize_path("res://"))==OK
+        and fault_dir.remove("deny-delete")==OK,"clear injected fixture fault")
+    panel.clicked("delete",original)
+    test._check(panel.confirm == "delete", "disabled local retry")
+    panel.clicked("confirm",original)
+    yield(await_done(test,store),"completed")
+    test._check(store.launcher.disabled and store.local.empty() and store.installed, "sole weight removed without components")
+    panel.clicked("close","")
+    panel.open()
+    test._check(store.launcher.disabled and not store.busy and store.local.empty(), "disabled survives reopening without fallback")
+    panel.clicked("restore",original)
+    yield(await_done(test,store),"completed")
+    test._check(store.launcher.disabled and store.current == "" and store.local.has(original), "explicit restore does not activate")
+    panel.clicked("use",original)
+    yield(await_done(test,store),"completed")
+    test._check(store.current == original and not store.launcher.disabled and store.prepared, "explicit use re-enables AI")
+    # Success path without an induced failure also supports deleting a sole active model.
+    panel.clicked("delete",original)
+    panel.clicked("confirm",original)
+    yield(await_done(test,store),"completed")
+    test._check(store.launcher.disabled and store.local.empty() and store.installed, "direct sole disable/delete succeeds")
+    panel.clicked("remove","")
+    panel.clicked("confirm","")
+    yield(await_done(test,store),"completed")
+    test._check(store.launcher.disabled and not store.installed and store.local.empty(), "component cleanup preserves explicit disabled")
+    panel.clicked("prepare","")
+    yield(await_done(test,store),"completed")
+    test._check(store.launcher.disabled and store.installed and store.local.empty() and not store.prepared,
+        "component reinstall stays disabled without restoring default")
+    panel.clicked("restore",original)
+    yield(await_done(test,store),"completed")
+    panel.clicked("use",original)
+    yield(await_done(test,store),"completed")
+    test._check(store.current == original and store.prepared,"fixture restores old state")
     var requests = urls.size()
     panel.clicked("import","")
     yield(test, "idle_frame")
@@ -105,7 +196,7 @@ func run(test, mod):
     panel.import_selected(path + ".exe")
     test._check(not store.busy and "单个" in panel.status.text, "non npz rejected")
     panel.import_selected(path)
-    test._check(not store.busy and "455,612" in panel.status.text, "import size limit")
+    test._check(not store.busy and "大小" in panel.status.text, "import size limit")
     file.open(path, File.WRITE)
     file.store_buffer(corrupt)
     file.close()

@@ -18,6 +18,7 @@ var launcher
 var installed = false
 var runtime = preload("res://mods/ai_assist/runtime_install.gd").new()
 var catalog = {}
+var catalog_fresh = false
 var local = {}
 var current = ""
 var problem = ""
@@ -28,8 +29,6 @@ var digest = ""
 var token = ""
 var deadline = 0
 var poll_at = 0
-
-
 func hexadecimal(value, length = 64):
     if typeof(value) != TYPE_STRING or value.length() != length:
         return false
@@ -37,8 +36,6 @@ func hexadecimal(value, length = 64):
         if not c in "0123456789abcdef":
             return false
     return true
-
-
 func clean(value, length):
     if typeof(value) != TYPE_STRING or value.strip_edges().empty() or value.length() > length:
         return false
@@ -49,8 +46,10 @@ func clean(value, length):
     return true
 
 
-# 只按文件摘要识别这两个开局，保留其他作者的参赛名与本机文件名。
+# 官方发布名来自同一目录；旧两份随包/天梯权重仍按真实摘要识别。
 func display_name(sha, imported = ""):
+    if catalog.has(sha) and catalog[sha].get("origin") == "official":
+        return catalog[sha].name
     if sha == launcher.DEFAULT_SHA:
         return "3w局收割者随机开"
     if sha == RELIC_SHA:
@@ -66,29 +65,37 @@ func display_name(sha, imported = ""):
     if clean(saved,164):
         return saved
     return "本地权重 · " + sha.left(12)
-
-
 func decode(doc):
-    if typeof(doc) != TYPE_DICTIONARY or doc.size() != 2 or doc.get("schema") != "bpb.weights.v1":
+    if typeof(doc) != TYPE_DICTIONARY or doc.size() != 2 or not doc.get("schema") in ["bpb.weights.v1","bpb.weights.v2"]:
         return null
     if typeof(doc.get("weights")) != TYPE_ARRAY or doc.weights.size() > 1024:
         return null
+    var v2 = doc.schema == "bpb.weights.v2"
     var entries = {}
     for row in doc.weights:
-        if typeof(row) != TYPE_DICTIONARY or row.size() != 6:
-            return null
-        var id = row.get("bot_id")
-        if not typeof(id) in [TYPE_INT,TYPE_REAL] or not (id > 0 and id <= 9007199254740991 and int(id) == id):
+        if typeof(row) != TYPE_DICTIONARY or row.size() != (7 if v2 else 6) or not row.has("bot_id"):
             return null
         if not clean(row.get("name"), 96) or not clean(row.get("version"), 64):
             return null
         if row.get("bytes") != SIZE or not hexadecimal(row.get("sha256")) or not download.release(row.get("url")):
             return null
-        if not entries.has(row.sha256):
+        var origin = row.get("origin") if v2 else "ladder"
+        var id = row.bot_id
+        if origin == "official":
+            var prefix = "https://github.com/denmouv/bpb_ai_weights/releases/download/v" + row.version + "/"
+            if id != null or not row.url.begins_with(prefix):
+                return null
+        elif origin == "ladder":
+            if not typeof(id) in [TYPE_INT,TYPE_REAL] or not (id > 0 and id <= 9007199254740991 and int(id) == id):
+                return null
+        else:
+            return null
+        if entries.has(row.sha256):
+            if v2 and entries[row.sha256] != row:
+                return null
+        else:
             entries[row.sha256] = row
     return entries
-
-
 func scan():
     local.clear()
     installed = launcher.check_install() == ""
@@ -115,13 +122,15 @@ func scan():
         name = dir.get_next()
     dir.list_dir_end()
 
-
 func prepare(force = false):
     if busy:
         return
     scan()
     last_message = ""
     prepared = false
+    if launcher.disabled and not force:
+        finish("AI 已停用，请明确选择本地权重。")
+        return
     if not installed:
         if not force and File.new().file_exists(REMOVED):
             finish("组件已清理。")
@@ -137,28 +146,23 @@ func prepare(force = false):
         prepared = true
         emit_signal("changed","")
 
-
 func selected_valid():
     return installed and current != "" and local.get(current) == SIZE and File.new().get_sha256(LIBRARY.plus_file(current+".npz")) == current
-
-
 func fetch(sha = ""):
     if busy:
         return
-    if sha != "" and (not hexadecimal(sha) or not catalog.has(sha) or local.has(sha)):
-        emit_signal("changed", "只允许下载已审核的未安装权重。")
+    if sha != "" and (not hexadecimal(sha) or not catalog_fresh or not catalog.has(sha) or local.has(sha)):
+        emit_signal("changed", "请先成功刷新目录，再下载未安装的权重。")
         return
     if sha == launcher.DEFAULT_SHA:
         choose("restore",sha)
         return
     digest = sha
     if sha == "":
-        catalog.clear()
+        catalog_fresh = false
     busy = true
-    emit_signal("changed", "正在获取已审核的天梯权重…" if sha == "" else "正在从 GitHub 下载「%s」…" % display_name(sha))
+    emit_signal("changed", "正在刷新权重目录…" if sha == "" else "正在从 GitHub 下载「%s」…" % display_name(sha))
     download.begin(self, "" if sha == "" else catalog[sha].url)
-
-
 func received(body):
     if digest == "":
         var parsed = JSON.parse(body.get_string_from_utf8())
@@ -167,14 +171,15 @@ func received(body):
             finish("权重目录格式错误，未载入。")
             return
         catalog = entries
-        finish("天梯已审核权重共 %d 份。" % entries.size())
+        catalog_fresh = true
+        var note = "（官方发行暂未更新）" if download.official_state in ["stale","unavailable"] else ""
+        finish("权重目录共 %d 份。%s" % [entries.size(),note])
         return
     if body.size() != SIZE or not catalog.has(digest) or body.size() != catalog[digest].bytes:
-        finish("下载大小与审核目录不符。")
+        finish("下载文件与权重目录不符。")
         return
     pending_name = display_name(digest)
     launch("save", digest, body)
-
 
 func import_local(path):
     if busy:
@@ -191,7 +196,7 @@ func import_local(path):
         return
     if source.get_len() != SIZE:
         source.close()
-        emit_signal("changed", "权重大小应为 455,612 字节。")
+        emit_signal("changed", "权重大小与当前模型格式不符。")
         return
     var data = source.get_buffer(SIZE)
     source.close()
@@ -207,15 +212,22 @@ func import_local(path):
     busy = true
     pending_name = display_name(sha,path.get_file().get_basename())
     launch("save",sha,data)
-
-
 func choose(operation,sha):
     if busy:
         return
     scan()
-    if operation in ["use","delete"]:
-        if not hexadecimal(sha) or not local.has(sha) or sha == current or (operation == "delete" and current == ""):
-            emit_signal("changed", "该权重不存在或正在使用。")
+    if operation in ["use","delete","disable-and-delete"]:
+        if not hexadecimal(sha) or not local.has(sha):
+            emit_signal("changed", "所选本地权重不存在。")
+            return
+        if operation == "disable-and-delete" and sha != current:
+            emit_signal("changed", "当前选择已变，请重新确认。")
+            return
+        if sha == current and operation != "disable-and-delete":
+            emit_signal("changed", "所选权重正在使用，请确认停用并删除。")
+            return
+        if operation == "delete" and current == "" and not launcher.disabled:
+            emit_signal("changed", "当前选择未知，请先使用一份有效权重。")
             return
         if operation == "use" and local[sha] != SIZE:
             emit_signal("changed", "权重大小异常，不能使用。")
@@ -225,10 +237,8 @@ func choose(operation,sha):
         return
     busy = true
     launch(operation, sha)
-
-
 func launch(operation, sha, body = null):
-    if not busy or not hexadecimal(sha) or not operation in ["use","save","delete","restore"]:
+    if not busy or not hexadecimal(sha) or not operation in ["use","save","delete","restore","disable-and-delete"]:
         finish("无效的本机工具请求。")
         return
     action = operation
@@ -264,7 +274,6 @@ func launch(operation, sha, body = null):
     poll_at = OS.get_ticks_msec() + 120
     deadline = poll_at + 120000
     emit_signal("changed", "本机工具正在处理，请稍候…")
-
 
 func _process(_delta):
     if download.client != null:
@@ -305,13 +314,18 @@ func _process(_delta):
         finish("工具回执格式异常，请检查当前选择。")
         return
     if not doc.ok:
-        finish("操作失败。"+doc.message.left(160))
+        scan()
+        var note = "AI 已停用；删除未完成，可在本地重试。" if action == "disable-and-delete" and launcher.disabled else ""
+        finish(note+"操作失败。"+doc.message.left(160))
         return
     scan()
     if action == "install":
         prepared = selected_valid()
-        if prepared and file.file_exists(REMOVED):
+        if installed and (prepared or launcher.disabled) and file.file_exists(REMOVED):
             Directory.new().remove(REMOVED)
+        if installed and launcher.disabled:
+            finish("组件已准备，AI 保持停用，请明确选择本地权重。")
+            return
         var ready = UPGRADED if doc.message==UPGRADED else "模型已就绪。"
         finish(ready if prepared else "准备失败，请检查权重或重试。")
     elif action == "remove":
@@ -337,19 +351,19 @@ func _process(_delta):
             if labels.save(NAMES) != OK:
                 push_warning("AI 辅助：无法保存权重名称。")
         finish("已保存「%s」，点击「使用」即可切换。" % display_name(digest))
-    elif action == "delete":
-        if local.has(digest):
+    elif action in ["delete","disable-and-delete"]:
+        if local.has(digest) or (action == "disable-and-delete" and not launcher.disabled):
             finish("无法核实删除结果。")
             return
         if labels.has_section_key("labels",digest):
             labels.erase_section_key("labels",digest)
             if labels.save(NAMES) != OK:
-                push_warning("AI 辅助：无法更新权重名称。")
-        finish("已删除本地权重。")
+                finish("本地权重已删除，但名称记录更新失败。")
+                return
+        finish("AI 已停用，已删除本地权重。" if action == "disable-and-delete" else "已删除本地权重。")
     else:
         prepared = current == digest and selected_valid()
         finish("已更新当前权重。" if prepared else "当前权重与选择不符。")
-
 
 func discard_receipt():
     var dir = Directory.new()
@@ -358,7 +372,6 @@ func discard_receipt():
         if dir.file_exists(path) and dir.remove(path) != OK:
             push_warning("AI 辅助：暂存文件清理失败。")
     token = ""
-
 
 func finish(message):
     download.close()
@@ -378,4 +391,6 @@ func finish(message):
     action = ""
     digest = ""
     scan()
+    if launcher.disabled:
+        prepared = false
     emit_signal("changed", message)

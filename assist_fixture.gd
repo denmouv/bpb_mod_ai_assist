@@ -9,6 +9,7 @@ class Stock:
     var center = Vector2(100,100)
     var game
     var valid = true
+    var strict_general_coverage = false
     var pose
     var pushes = 0
 
@@ -39,6 +40,19 @@ class Stock:
 
     func canAddItemOrBag(item):
         item.events.append("check")
+        if strict_general_coverage and game.inventoryEditMode==0:
+            var cells = [pose[0],pose[0]+(Vector2.DOWN if pose[1]%2 else Vector2.RIGHT)]
+            for cell in cells:
+                if cell.x<0 or cell.x>=9 or cell.y<0 or cell.y>=7:
+                    return false
+                var covered = false
+                for other in items:
+                    if cell in other.occupiedCells:
+                        if other.isBag()==item.isBag():
+                            return false
+                        covered = covered or other.isBag()
+                if not item.isBag() and not covered:
+                    return false
         return valid
 
     func place(item):

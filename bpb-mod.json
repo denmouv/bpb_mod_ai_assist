@@ -1,7 +1,7 @@
 {
   "schema": "bpb.mod.v1",
   "id": "ai_assist",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "name": "AI 辅助",
   "author": "denmouv",
   "description": "在商店点「自动」，AI 会购物、整理背包、镶嵌宝石、调整合成配方并开战。点「停止」即可接管。",
@@ -13,10 +13,10 @@
     "process"
   ],
   "hot_reload": false,
-  "sha256": "b6341b3edf3fd2964cd4d8a7dbe834f5526e6449da4a5e65360a5b484bb56323",
+  "sha256": "c920aedd262a0a8594d40bea0e2af378b2824b254b9558030950eb584baf694e",
   "runtime": {
-    "bytes": 11055616,
-    "sha256": "361e3845271dd038e2837da96236d731e84190378bc8bdf4cf73d762830ee9dd",
+    "bytes": 11068928,
+    "sha256": "7c339e617c753fdcfa1371086c5e328247a06d219d8b67b045e9ba2d4b81e9e2",
     "bundled": true
   }
 }

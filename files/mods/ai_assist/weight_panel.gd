@@ -176,7 +176,7 @@ func refresh(message):
         status = label(message,54,303,852,21,42)
         status.align = Label.ALIGN_CENTER
         return
-    label("当前使用    " + store.display_name(store.current),274,36,624,22,45)
+    label("AI 已停用" if store.launcher.disabled else "当前使用    " + store.display_name(store.current),274,36,624,22,45)
     if confirm != "":
         confirmation()
         return
@@ -192,7 +192,7 @@ func refresh(message):
     if note.empty() and store.current == store.RELIC_SHA:
         note = "适用开局    收割者 · 遗物箱"
     status = label(note,55,footer+8,862,19,40)
-    button("清理组件",48,footer+59,146,"remove")
+    button("清理组件",48,footer+59,146,"remove").hint_tooltip = "仅清理运行组件；个人权重请在本地列表逐项删除。"
 
 
 func rows():
@@ -219,21 +219,39 @@ func rows():
         if i%PAGE != 0:
             line(y-4)
         label(store.display_name(sha),56,y,535,22,36).hint_tooltip = store.display_name(sha) + "  " + sha
-        var size = "445 KiB（455,612 字节）" if store.local.get(sha,store.SIZE) == store.SIZE else "大小异常"
-        label(size,56,y+37,535,17,30).hint_tooltip = sha
+        var detail = "本地已保存" if store.local.has(sha) else "随包默认，可恢复"
+        if store.catalog.has(sha):
+            var info = store.catalog[sha]
+            detail = ("官方发布" if info.get("origin") == "official" else "已审核天梯") + " · " + info.version
+        if store.local.get(sha,store.SIZE) != store.SIZE:
+            detail = "大小异常"
+        label(detail,56,y+37,535,17,30).hint_tooltip = sha
         if not store.local.has(sha):
             if sha == store.launcher.DEFAULT_SHA:
                 button("恢复",770,y+12,142,"restore",sha)
             else:
-                button("下载",770,y+12,142,"download",sha)
-        elif sha == store.current:
-            label("正在使用",750,y+12,162,21,44).align = Label.ALIGN_CENTER
+                button("下载",770,y+12,142,"download",sha,not store.catalog_fresh)
+        elif online:
+            label("正在使用" if sha == store.current else "已下载",612,y+12,142,21,44).align = Label.ALIGN_CENTER
+            button("本地管理",770,y+12,142,"local")
         else:
-            button("使用",612,y+12,142,"use",sha,store.local[sha] != store.SIZE)
-            button("删除",770,y+12,142,"delete",sha,store.current.empty())
+            if sha == store.current:
+                label("正在使用",612,y+12,142,21,44).align = Label.ALIGN_CENTER
+            else:
+                button("使用",612,y+12,142,"use",sha,store.local[sha] != store.SIZE)
+            button("删除",770,y+12,142,"delete",sha,store.current.empty() and not store.launcher.disabled)
 
 
 func confirmation():
+    if confirm == "disable-and-delete":
+        label("停用 AI 并删除当前权重？",52,140,853,27,46)
+        label(store.display_name(selected),52,212,853,23)
+        label("确认后停止自动，清除当前选择，并仅删除这份本地权重。",52,270,853)
+        label("AI 保持停用；恢复、下载或导入后，须明确点击「使用」。",52,330,853)
+        label("SHA256  " + selected,52,399,855,18)
+        button("取消",472,485,158,"back")
+        button("停用并删除",661,485,194,"confirm",selected)
+        return
     if confirm == "remove":
         label("清理组件？",52,161,828,28,48)
         label("仅移除已核验的运行文件，保留本地权重、设置和游戏存档。",52,246,853)
@@ -245,9 +263,9 @@ func confirmation():
         label(store.display_name(selected),52,212,853,23)
         if download:
             label(store.catalog[selected].url,52,270,853,18)
-            label("445 KiB（455,612 字节）。下载后将校验文件摘要和模型结构。",52,330,853)
+            label("下载后将校验文件摘要和模型结构。",52,330,853)
         else:
-            label("只删除下方摘要对应的本地文件。",52,318,853)
+            label("只删除下方摘要对应的本地权重及其名称记录，不影响远程发行。",52,318,853)
         label("SHA256  " + selected,52,399,855,18)
     button("取消",472,485,158,"back")
     var action = {"download":"确认下载","remove":"确认清理","delete":"确认删除"}
@@ -279,8 +297,17 @@ func clicked(operation, sha):
             page += 1 if operation == "next" else -1
             refresh("")
         "download","delete","remove":
+            if operation == "delete":
+                if not store.local.has(sha):
+                    refresh("所选本地权重不存在。")
+                    return
+                online = false
+                page = 0
+            if operation == "download" and not store.catalog.has(sha):
+                refresh("目录已变化，请刷新后再试。")
+                return
             selected = sha
-            confirm = operation
+            confirm = "disable-and-delete" if operation == "delete" and sha == store.current else operation
             refresh("")
         "confirm":
             if was == "remove":
@@ -289,6 +316,12 @@ func clicked(operation, sha):
                 refresh("选择已变化，请重试。")
             elif was == "download":
                 store.fetch(sha)
+            elif was == "disable-and-delete":
+                host._close()
+                if host.auto_play or not host.launcher.closing.empty() or host.launcher.session != "":
+                    refresh("正在停止自动，请会话退出后再次确认。")
+                    return
+                store.choose("disable-and-delete",sha)
             elif was == "delete":
                 store.choose("delete",sha)
         "back":
@@ -312,7 +345,7 @@ func pick_file():
         picker.add_filter("*.npz ; A2A P3")
         picker.theme = Theme.new()
         picker.theme.default_font = host._font(18)
-        picker.window_title = "导入权重 · 455,612 字节"
+        picker.window_title = "导入权重"
         picker.popup_exclusive = true
         picker.connect("file_selected",self,"import_selected")
         modal.add_child(picker)

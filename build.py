@@ -9,8 +9,8 @@ import re
 from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "1.4.1"
-COMPONENT_VERSION = "1.4.0"
+VERSION = "1.5.0"
+COMPONENT_VERSION = "1.5.0"
 ID = "ai_assist"
 BASE = f"{ID}-{VERSION}"
 LIMIT = 16 << 20
@@ -25,6 +25,7 @@ MEMBERS = [
     for name in (
         "main",
         "policy",
+        "shop_enable",
         "frames",
         "steps",
         "interactions",

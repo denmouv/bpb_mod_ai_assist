@@ -80,6 +80,7 @@ func _snapshot():
         "shop": [], "board": [], "storage": []}
     capture_pending = false
     state.layer = game.inventoryEditMode
+    state.can_move_bags = not rules.getCannotPickBags()
     state.can_finish = state.can_combat
     state.can_combat = state.can_finish and state.layer == 0
     state.loadout = game.curLoadout
@@ -186,6 +187,13 @@ func _snapshot():
         if row.price <= state.gold and not row.buyable:
             capture_pending = true
         row.can_place = row.buyable and not row.gid in Policy.REPLACED_ON_DROP
+        # Real visible offer socket/lock state for general enable feasibility only.
+        row.enable_empty_sockets = []
+        for socket in offer.item.sockets:
+            if not is_instance_valid(socket) or socket.getItem()!=offer.item:
+                return {}
+            row.enable_empty_sockets.append(socket.isEmpty())
+        row.enable_locked = offer.item.isLocked()
         row.sale = offer.onSale
         row.reserved = offer.reserved
         state.shop.append(row)

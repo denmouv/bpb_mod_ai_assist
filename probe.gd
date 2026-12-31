@@ -365,6 +365,9 @@ func _run():
     yield(self, "idle_frame")
     _check(mod._snapshot().empty() and not mod.popup.visible, "combat")
     _check(mod.bpb_can_unload() and mod.bpb_unload() and not game.is_connected("menu_close", mod, "_close"), "unload")
+    yield(self, "idle_frame")
+    yield(self, "idle_frame")
+    _check(not is_instance_valid(mod.weight_panel), "queued panel was freed")
     for node in [root.get_node("InputBlocker"), root.get_node("ItemBook"),root.get_node("CustomRules"), game]:
         for obj in [node.startCombatButton, node.PLAYER.INVENTORY.tilemap, node.STORAGEBOX.tilemap, node.SELLBOX.tradeNode.tilemap]:
             if not obj.is_inside_tree():

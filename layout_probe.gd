@@ -15,6 +15,9 @@ func geometry(test,panel,multi,screen):
             if old[0].intersects(rect):
                 test._check(false, "overlap " + old[1] + " / " + child.text + " " + str(rect))
         boxes.append([rect,child.text])
+        test._check(not "字节" in child.text and not "KiB" in child.text, "no byte count on weight controls")
+        if child is Button and panel.online and panel.confirm.empty():
+            test._check(child.get_meta("action") != "delete", "no remote-list delete")
         test._check(not "精度" in child.text and not "内置" in child.text and not "HTTP" in child.text,"weight controls only")
         if child is Button and child.get_meta("action") in ["previous","next"]:
             pages += 1

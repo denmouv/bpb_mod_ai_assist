@@ -1,4 +1,4 @@
-"""1.4.1 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
+"""1.5.0 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
 
 import io
 import json
@@ -56,7 +56,7 @@ def test_package(tmp_path):
     with ZipFile(original) as z, ZipFile(runtime) as r:
         assert set(z.namelist()) == {*pack.MEMBERS, pack.PAYLOAD, "mod.json", "README.md"}
         spec = json.loads(z.read("mod.json"))
-        assert spec["version"] == lock["version"] == "1.4.1"
+        assert spec["version"] == lock["version"] == "1.5.0"
         assert z.read(pack.PAYLOAD) == PAYLOAD
         assert len(r.namelist()) == len(spec["files"])
         for entry in spec["files"]:
@@ -141,6 +141,7 @@ def test_godot(tmp_path):
             [
                 local,
                 "--no-window",
+                "--verbose",
                 "--audio-driver",
                 "Dummy",
                 "--path",
@@ -164,7 +165,9 @@ def test_godot(tmp_path):
     log = raw.decode("gbk", errors="replace")
     print(log)
     assert process.returncode == 0 and "AI_ASSIST checks=" in log
-    assert "ERROR:" not in log and "FAILED:" not in log
+    # Exact environment-only startup diagnostic reproduced with original 1.4.1.
+    checked = log.replace("ERROR: Couldn't initialize DirectInput. Error: -2147467259", "DIRECTINPUT_BASELINE:")
+    assert "ERROR:" not in checked and "FAILED:" not in checked
     before, after = json.loads((root / "recipe-pair.json").read_bytes())
     assert before["bindings"][0]["product"] == 351 and after["bindings"][0]["product"] == 29
     assert before["bindings"][0]["inputs"] == after["bindings"][0]["inputs"]
@@ -180,11 +183,12 @@ def test_godot(tmp_path):
     assert two["board"][1]["gems_uids"] == gems
     assert root_frame["board"][2]["uid"] == two["board"][2]["uid"]
     assert [len(frame["storage"]) for frame in [root_frame, one, two]] == [2, 1, 0]
-    assert worker.counts.count("install") == 2
+    assert worker.counts.count("install") == 3
     assert set(worker.counts) >= {
         "save",
         "use",
         "delete",
+        "disable-and-delete",
         "restore",
         "serve",
         "stopped",

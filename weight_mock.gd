@@ -27,7 +27,10 @@ func get_status():
 
 
 func request(method, path, headers):
-    if method != HTTPClient.METHOD_GET or headers != ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.4.1"]:
+    var expected = ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.5.0"]
+    if domain == "bpb.iotun.com" and path == "/api/ai-weights":
+        expected += ["Accept: application/vnd.bpb.weights.v2+json, application/json","Cache-Control: no-cache","Pragma: no-cache"]
+    if method != HTTPClient.METHOD_GET or headers != expected:
         return FAILED
     var fixture = Engine.get_main_loop().root.get_node("WeightFixture")
     fixture.urls.append("https://" + domain + path)

@@ -3,6 +3,7 @@ extends Reference
 const LIST_URL = "https://bpb.iotun.com/api/ai-weights"
 const ASSETS = ["release-assets.githubusercontent.com","objects.githubusercontent.com","github-releases.githubusercontent.com"]
 const LIMIT = 262144
+const V2_ACCEPT = "Accept: application/vnd.bpb.weights.v2+json, application/json"
 var client
 var path
 var listing
@@ -14,6 +15,7 @@ var expected
 var body
 var count = 0
 var idle_until = 0
+var official_state = ""
 
 
 func safe_part(part, size, owner = false):
@@ -56,6 +58,7 @@ func redirect(url):
 
 func begin(store, url):
     listing = url == ""
+    official_state = ""
     retries = 0
     count = 0
     idle_until = OS.get_ticks_msec() + 45000
@@ -111,7 +114,10 @@ func poll(store):
         return
     if status == HTTPClient.STATUS_CONNECTED and not sent:
         sent = true
-        if client.request(HTTPClient.METHOD_GET, path, ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.4.1"]) != OK:
+        var request_headers = ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.5.0"]
+        if listing:
+            request_headers += [V2_ACCEPT,"Cache-Control: no-cache","Pragma: no-cache"]
+        if client.request(HTTPClient.METHOD_GET, path, request_headers) != OK:
             store.finish("无法发送下载请求。")
         return
     if status != HTTPClient.STATUS_BODY and status != HTTPClient.STATUS_CONNECTED:
@@ -135,6 +141,12 @@ func poll(store):
         if code != 200:
             store.finish("下载请求失败（%d）。" % code)
             return
+        if listing:
+            for line in headers:
+                if line.to_lower().begins_with("x-bpb-official-state:"):
+                    var value = line.substr("x-bpb-official-state:".length()).strip_edges()
+                    if value in ["current","stale","unavailable"]:
+                        official_state = value
         expected = client.get_response_body_length()
         if expected == 0 or expected > limit or (not listing and expected > 0 and expected != limit):
             store.finish("下载长度异常，已拒绝。")

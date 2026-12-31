@@ -79,7 +79,10 @@ var gid = 123
 var sockets = []
 var fusing = false
 var draggingParent = null
-var affordable = true
+var affordable = true setget , get_affordable
+var restrict_purchase_layer = false
+func get_affordable():
+    return affordable and not (restrict_purchase_layer and bag and offer != null and game.inventoryEditMode == 2)
 var focus = false
 var moving = false
 var allowed = true

@@ -1,4 +1,4 @@
-AI 辅助 1.4.1 · 权重与插件包约定
+AI 辅助 1.5.0 · 权重与插件包约定
 
 适用《背包乱斗》1.1.10 和 Windows x64。处理器需要支持 AVX2，游戏目录需可写，并预留至少 256 MiB 空间。组件包含未签名的本机程序。首次准备会从模拟器原仓库 https://github.com/cttt-des/BackpackBattles-Simulator 获取模拟器依赖并校验。只有安装工具明确确认已替换旧组件并清理成功，且游戏端复核组件、选择和权重通过，才显示替换成功提示。仅启用插件或打开设置不会自动开始对局或购物。
 
@@ -12,7 +12,7 @@ SHA256  6b3a21b39f85bc9aaf7e77c84272b7d4784bcb4b5fa3ff9125c45fb12ffc20ca
 「收割者遗物箱开」（G332）对应收割者「遗物箱」。
 SHA256  86ec9cda4a4a71d4898994084ea04458597dd5f87a86c2632c1e1753413a45ad
 
-可在「天梯权重」下载审核通过的提交，或点击「导入权重」选择自己的文件。文件须为未改动封装的 A2A P3 数值 NPZ，455,612 字节，文件结构、张量名称、形状、数据类型和数值均需通过运行组件校验。仅改扩展名或凑齐长度不能通过。相同 SHA256 只显示一份。
+同一 /api/ai-weights 目录支持两种响应：旧版 bpb.weights.v1 仅真实已审核天梯提交；新版 bpb.weights.v2 逐项标记 official 或 ladder。官方发行无需天梯身份，bot_id 必须为空，URL 必须来自 denmouv/bpb_ai_weights 对应发行标签，显示名采用官方索引；ladder 仍须真实正整数 ID。目录刷新显式请求 V2 并禁止缓存，旧服务 V1 响应仍可用。可在「天梯权重」下载目录中的权重，或点击「导入权重」选择自己的文件。文件须为未改动封装的 A2A P3 数值 NPZ，455,612 字节，文件结构、张量名称、形状、数据类型和数值均需通过运行组件校验。仅改扩展名或凑齐长度不能通过。相同 SHA256 只显示一份。原生 --action disable-and-delete 仅接受当前配置所选的实际 SHA；同原权重锁下先原子持久化 {"kind":"disabled"}，核摘要后删除目标文件。该显式停用态不同于旧配置缺省，不触发随包权重迁移、选择或自动重启；失败时若已写停用态则保持停用，文件可按原 delete 重试。恢复/导入/下载不会激活，须明确 use。实际推理会话持有同权重锁，删除不会与活跃推理并发。
 
 插件只把选中的本机模型用于当前局内操作，不开放外部决策接口。游戏端使用随机命名的独立会话目录，一次请求一项决策。读取回复后校验模型、版本、请求号和原盘面，再调用原版操作。玩家接管、停用或结束当前局时通知运行进程退出。
 
@@ -30,7 +30,7 @@ bpb_ai_ipc/                     本机决策的临时会话目录
 
 三、局内决策与原版交互
 
-1.4.1 复用 1.4.0 随包程序，仅通过当前用户目录中的独立会话交换 JSON。插件等待 health.json 后原子提交 request.json，读取并移除 response.json。每次只处理一份请求。停止时提交 stop，失效回复不会进入游戏操作。商店暂停时，本局内存可保留最多 128 次且共不超过 4 MiB 的已验证购物问答。仅当恢复时盘面和权重未变，才用新请求号向新进程重放这些观察，核对每个回复并丢弃历史动作，再询问实时盘面。换店、改盘、换权重、设置或执行中断会使记录失效。请求 bpb.decision.v1、回复 bpb.action.v1 均携带 request_id 和 layout_schema=bpb.arrange.v1。
+1.5.0 复用 1.5.0 随包程序，仅通过当前用户目录中的独立会话交换 JSON。插件等待 health.json 后原子提交 request.json，读取并移除 response.json。每次只处理一份请求。停止时提交 stop，失效回复不会进入游戏操作。商店暂停时，本局内存可保留最多 128 次且共不超过 4 MiB 的已验证购物问答。仅当恢复时盘面和权重未变，才用新请求号向新进程重放这些观察，核对每个回复并丢弃历史动作，再询问实时盘面。换店、改盘、换权重、设置或执行中断会使记录失效。请求 bpb.decision.v1、回复 bpb.action.v1 均携带 request_id 和 layout_schema=bpb.arrange.v1。
 
 state 中的 board 和 storage 按区排列，区内按原版数值 UID 升序。两区连续编号 index 从 0 开始，uid 为字符串，一次决策只对该帧绑定有效。孔内宝石保留在 gems_ids、gems_uids 对应位置，拆出后按独立实物重新编号。观测也包含锁、孵化计数、戒指效果、付费状态、占格、商店槽位、最终报价、保留与折扣、交易收取及给付物品。隐藏实物仍在清单内。报价、动画或可拾取状态未就绪时短暂等待，超时停止，不用删减库存的观测推理。
 
@@ -68,7 +68,7 @@ recipe 回复中的 expected_bindings 是这一步之后预期的全部绑定。
 
 六、用公开源码复现
 
-将 1.4.1 源码解压至独立目录。须包含 build.py、release-lock.json、mod.json 和 files/mods/ai_assist 下的模板脚本。保持 LF 换行与 UTF-8 编码。另行下载相同版本的 ai_assist-1.4.1.zip。
+将 1.5.0 源码解压至独立目录。须包含 build.py、release-lock.json、mod.json 和 files/mods/ai_assist 下的模板脚本。保持 LF 换行与 UTF-8 编码。另行下载相同版本的 ai_assist-1.5.0.zip。
 
 在源码目录使用 Python 3.12 执行
 python -B build.py --release <已下载的完整 ZIP 路径> --out dist
@@ -78,12 +78,14 @@ python -B build.py --release <已下载的完整 ZIP 路径> --out dist
 发布方使用已验证的组件目录执行
 python -B build.py --engine <组件目录> --out dist
 
-插件版本为 1.4.1，组件版本为 1.4.0。组件目录包含 receipt.json、p3-runtime.bin、core/release.json 和 core/p3.exe。修改模板后，先审核修改，再执行 python -B build.py --update 更新本地源码清单。构建会校验组件摘要与回执，逐个绑定脚本中的摘要和长度。仅在版本和附件一致时发布。
+插件版本为 1.5.0，组件版本为 1.5.0。组件目录包含 receipt.json、p3-runtime.bin、core/release.json 和 core/p3.exe。修改模板后，先审核修改，再执行 python -B build.py --update 更新本地源码清单。构建会校验组件摘要与回执，逐个绑定脚本中的摘要和长度。仅在版本和附件一致时发布。
 
 输出文件
-ai_assist-1.4.1.zip              标准插件包，含启动所需的随包组件
-ai_assist-1.4.1-runtime.zip      游戏管理器挂载包
-ai_assist-1.4.1-source.zip       游戏端源码、测试、说明与锁定摘要，不含二进制
+ai_assist-1.5.0.zip              标准插件包，含启动所需的随包组件
+ai_assist-1.5.0-runtime.zip      游戏管理器挂载包
+ai_assist-1.5.0-source.zip       游戏端源码、测试、说明与锁定摘要，不含二进制
 release-lock.json                同步写入源码包的 SHA256 与文件大小
 
 ZIP 使用固定时间戳、路径排序和无压缩格式。资源和压缩包均受 16 MiB 限制。构建仅需 Python 3.12 标准库。隔离测试还需 pytest 和 Godot 3.6.2，提前将环境变量 GODOT3 指向独立 Godot 可执行文件。测试在独立目录执行 python -B -m pytest -p no:cacheprovider -q，测试替身只使用合成数据与临时目录。
+
+商店开启：旧 buy/place 动作增加 enable 数组，标识原一般几何求解器返回的必要原库存移位/承托。直接合法姿态为空数组；所有目标、背包、已有根件的精确 UID/姿态由插件复核。禁止协同评分、额外购买背包、悬空或占格重叠；找不到已验证候选时不提供开启。被标识的关闭 store 使用 disable:true，均保持普通编辑层。未标识的原纯层和战前 bpb.arrange.v1 路径不变。

@@ -17,7 +17,7 @@ if path := os.environ.get("BPB_ASSIST_G432"):
     ):
         raise ValueError("G432 截图夹具摘要不符")
 ENGINE = b"p3 fixture"
-MANIFEST = b'{"version":"1.4.0","fake":true}'
+MANIFEST = b'{"version":"1.5.0","fake":true}'
 PAYLOAD = b"mock-package" * 128000
 
 
@@ -32,7 +32,15 @@ def save(path, obj):
 
 
 def read(path):
-    return json.loads(path.read_text(encoding="utf8"))
+    # Bounded retry for Windows fixture file-sharing while Godot finishes rename.
+    end = time.monotonic() + 0.25
+    while True:
+        try:
+            return json.loads(path.read_text(encoding="utf8"))
+        except PermissionError:
+            if path.name != "request.json" or time.monotonic() >= end:
+                raise
+            time.sleep(0.005)
 
 
 class Worker:
@@ -92,9 +100,10 @@ class Worker:
                 (self.core / "p3.exe").write_bytes(ENGINE)
                 (self.core / "release.json").write_bytes(MANIFEST)
                 weights.mkdir(exist_ok=True)
-                (weights / (sha(WEIGHT) + ".npz")).write_bytes(WEIGHT)
-                if not config.exists() or read(config)["kind"] != "npz":
-                    save(config, {"kind": "npz", "sha256": sha(WEIGHT)})
+                if not config.exists() or read(config)["kind"] != "disabled":
+                    (weights / (sha(WEIGHT) + ".npz")).write_bytes(WEIGHT)
+                    if not config.exists() or read(config)["kind"] != "npz":
+                        save(config, {"kind": "npz", "sha256": sha(WEIGHT)})
             else:
                 (self.core / "p3.exe").unlink()
                 (self.core / "release.json").unlink()
@@ -132,9 +141,21 @@ class Worker:
             elif op == "use":
                 assert sha(target.read_bytes()) == digest
                 save(config, {"kind": "npz", "sha256": digest})
-            elif op == "delete":
-                assert read(config).get("sha256") != digest
-                target.unlink()
+            elif op in ("delete", "disable-and-delete"):
+                selected = read(config)
+                if op == "disable-and-delete":
+                    assert selected == {"kind":"npz","sha256":digest}
+                    assert not self.sessions, "no delete while fixture inference lives"
+                    save(config, {"kind":"disabled"})
+                else:
+                    assert selected.get("sha256") != digest
+                # Isolated fixture injects a filesystem failure without deleting anything.
+                if (self.root / "deny-delete").exists():
+                    ok = False
+                else:
+                    ok = target.is_file() and sha(target.read_bytes()) == digest
+                    if ok:
+                        target.unlink()
             else:
                 raise ValueError(op)
         save(receipt, dict(ok=ok, message=message if ok else "invalid model"))

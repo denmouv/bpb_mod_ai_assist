@@ -8,6 +8,7 @@ const IPC = "user://bpb_ai_ipc"
 var root = OS.get_executable_path().get_base_dir().plus_file("bpb_ai")
 var expected = ""
 var legacy = false
+var disabled = false
 var session = ""
 var ready = false
 var waiting = false
@@ -107,6 +108,7 @@ func check_install():
 func configure():
     expected = ""
     legacy = false
+    disabled = false
     var file = File.new()
     if not file.file_exists(CONFIG):
         legacy = not Directory.new().dir_exists(CONFIG)
@@ -118,6 +120,9 @@ func configure():
     if parsed.error != OK or typeof(parsed.result) != TYPE_DICTIONARY:
         return "权重设置格式错误。"
     var config = parsed.result
+    if config.size() == 1 and config.get("kind") == "disabled":
+        disabled = true
+        return "AI 已停用，请明确选择本地权重。"
     if config.size() == 1 and config.get("kind") in ["http","builtin"]:
         legacy = true
         return "请选择本地权重。"
