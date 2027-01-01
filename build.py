@@ -36,6 +36,7 @@ MEMBERS = [
         "cycle",
         "arrange",
         "launcher",
+        "merchant_journal",
         "worker_lifetime",
         "merchant_checkpoint",
         "merchant_event_adapter",

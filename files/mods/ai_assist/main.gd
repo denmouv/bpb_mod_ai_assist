@@ -184,7 +184,7 @@ func _stop(pause_shop):
     settle = 0
     next_step = 0
     cycle.waiting = false
-    cycle.reset_room()
+    cycle.reset_room(pause_shop and launcher.known_shop(self))
     _sync_strip()
 
 func _execute():

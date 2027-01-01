@@ -215,7 +215,7 @@ func _run():
     _check(mod.layout_round == -1, "wait for a second stable frame")
     mod._verify_arrangement(OS.get_ticks_msec()+50)
     _check(mod.layout_round == game.curRound, "verified layout completed")
-    mod.phase = "combat"
+    yield(load("res://ipc_probe.gd").new().after_layout(self,mod),"completed")
     mod._schedule()
     _check(mod.next_step < OS.get_ticks_msec() + 200, "verified layout need not wait twice")
     mod._close()

@@ -206,8 +206,12 @@ var room_round = 0
 var room_handoff = false
 
 
-func reset_room():
-    reset_shop_progress()
+func reset_room(keep_shop=false):
+    if not keep_shop:
+        reset_shop_progress()
+    else:
+        clear_deadline=0
+        clear_key=""
     room_context = {}
     room_round = 0
     room_handoff = false

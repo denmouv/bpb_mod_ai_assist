@@ -12,8 +12,8 @@
       "res_path": "res://mods/ai_assist/main.gd",
       "src": "files/mods/ai_assist/main.gd",
       "kind": "add",
-      "bytes": 13660,
-      "sha256": "e4fa4150e5bb9f0debd19a5fdbe7d9bccb52259fb34195ddd86daae2bada5bca"
+      "bytes": 13700,
+      "sha256": "103d6fb9c768c865b290bdb415aca9fd9edba28cadf5378b09b5271ec62496ac"
     },
     {
       "res_path": "res://mods/ai_assist/policy.gd",
@@ -82,8 +82,8 @@
       "res_path": "res://mods/ai_assist/cycle.gd",
       "src": "files/mods/ai_assist/cycle.gd",
       "kind": "add",
-      "bytes": 12212,
-      "sha256": "77b09ced98b1b00c9847a24c9b00e1c7b3021773a30da83ed02c52a6eadc2b1a"
+      "bytes": 12309,
+      "sha256": "00db67169b002fa33e9926d58be3b319dddee8f5402d6755ae8ff820485f4b36"
     },
     {
       "res_path": "res://mods/ai_assist/arrange.gd",
@@ -96,8 +96,15 @@
       "res_path": "res://mods/ai_assist/launcher.gd",
       "src": "files/mods/ai_assist/launcher.gd",
       "kind": "add",
-      "bytes": 16145,
-      "sha256": "674e121bb4f9c82332052448152e61476c6de917e9f36524ce446fb604a51180"
+      "bytes": 11392,
+      "sha256": "c10eb7faa018f9efa5e95ea3425c05431dbdc6da6d6bb6f5452afbd384174f7f"
+    },
+    {
+      "res_path": "res://mods/ai_assist/merchant_journal.gd",
+      "src": "files/mods/ai_assist/merchant_journal.gd",
+      "kind": "add",
+      "bytes": 9020,
+      "sha256": "8e739678144e51ce33304fa8dd25e21be338ec4afae1d97f1eac022e2b16ef9e"
     },
     {
       "res_path": "res://mods/ai_assist/worker_lifetime.gd",

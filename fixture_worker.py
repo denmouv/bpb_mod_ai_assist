@@ -205,6 +205,9 @@ class Worker:
                 storage=[item],
             )
             result.update(phase="layout", actions=[dict(type="arrange", plan=plan, probability=1)])
+            identity["_arranged"] = state["round"]
+        elif identity.get("_arranged") == state["round"]:
+            result.update(expected_bindings=state["bindings"], expected_special_bindings=state["special_bindings"])
         else:
             result.update(phase="entry", actions=[dict(type="store_all", probability=1)])
         assert not (folder / "response.json").exists()

@@ -184,7 +184,9 @@ func merchant_lifecycle(test,mod):
     test._check(service.waiting and service.session==folder and mod.ticket==pending,"automatic animation keeps same pending worker/ticket")
     mod.blocker.blocked=false
     transient.moving=false
+    game.startCombatButton.enabled=false
     service.tick(mod,OS.get_ticks_msec()+50)
+    test._check(service.journal.back().after==mod.signature.sha256_text() and service.confirmed==2,"first live send reseals completed readback after cooldown")
     var reply_path=folder.plus_file("response.json")
     for i in range(120):
         yield(test.create_timer(0.02),"timeout")
@@ -195,7 +197,7 @@ func merchant_lifecycle(test,mod):
     service.tick(mod,OS.get_ticks_msec()+100)
     test._check(service.waiting and service.sent and File.new().file_exists(reply_path) and service.session==folder and mod.ticket==pending and mod.choices.empty(),"capture_pending after verified response keeps file, ticket and worker; no action")
     transient.moving=false
-    game.startCombatButton.enabled=false
+    game.startCombatButton.enabled=true
     service.tick(mod,OS.get_ticks_msec()+125)
     mod.set_process(true)
     for i in range(120):
@@ -205,13 +207,53 @@ func merchant_lifecycle(test,mod):
     test._check(mod.auto_play and not mod.choices.empty() and service.session==folder and game.gold==gold-2,"same material changed permission resumes actual current worker")
     # Actual previous response offered but not executed: permission-only
     # change retires only that precise ticket and preserves the process.
-    game.startCombatButton.enabled=true
+    game.startCombatButton.enabled=not game.startCombatButton.enabled
     mod._stale()
     for i in range(120):
         yield(test.create_timer(0.02),"timeout")
         if not mod.auto_play or not mod.choices.empty():
             break
     test._check(mod.auto_play and not mod.choices.empty() and service.session==folder and game.gold==gold-2 and mod._identity()==owned,"unexecuted ticket relinquished; no cold entry or duplicate transaction")
+    # Reroll cooldown and the native combat button can change while the
+    # proposal is visible. Neither retires any completed transaction.
+    test._check(not service.over_limit and service.journal.size()==3,"two confirmed steps survive both permission refresh paths")
+    var loop_visits=mod.cycle.progress_visits.duplicate()
+    mod.run.emit_signal("pressed")
+    test._check(mod.cycle.progress_visits.size()==loop_visits.size() and not loop_visits.empty(),"pause retains same-shop loop budget")
+    game.startCombatButton.enabled=true
+    count=mod.counter
+    mod.run.emit_signal("pressed")
+    for i in range(300):
+        yield(test,"idle_frame")
+        if service.recovering and service.replay==0:break
+    game.startCombatButton.enabled=false
+    for i in range(120):
+        yield(test.create_timer(0.02),"timeout")
+        if not mod.auto_play or not mod.choices.empty():break
+    test._check(service.confirmed==2 and service.journal.size()==3 and not service.over_limit,"cooldown change during replay preserves completed prefix")
+    test._check(mod.counter==count+3 and game.gold==gold-2 and mod._identity()==owned,"only completed history replays after permission change")
+    game.startCombatButton.enabled=true
+    mod.run.emit_signal("pressed")
+    count=mod.counter
+    yield(wait_offer(test,mod),"completed")
+    test._check(mod.counter==count+3 and service.journal.size()==3 and game.gold==gold-2,"pause after hover change keeps completed steps")
+    mod.run.emit_signal("pressed")
+    mod.run.emit_signal("pressed")
+    for i in range(300):
+        yield(test,"idle_frame")
+        if service.recovering and service.replay == -1:
+            break
+    test._check(service.recovering and service.replay == -1,"change cooldown after replayed preview")
+    game.startCombatButton.enabled=false
+    for i in range(120):
+        yield(test.create_timer(0.02),"timeout")
+        if not mod.auto_play or not mod.choices.empty():break
+    test._check(not service.recovering and mod.auto_play and not mod.choices.empty() and service.confirmed==2 and service.journal.size()==3 and game.gold==gold-2,"mask changes in flight retire only the last ticket")
+    game.startCombatButton.enabled=not game.startCombatButton.enabled
+    mod._stale()
+    for i in range(120):
+        yield(test.create_timer(0.02),"timeout")
+        if not mod.auto_play or not mod.choices.empty():break
     # Actual material difference never automatically consumes the old proposal.
     game.gold+=1
     mod._stale()
@@ -270,3 +312,20 @@ func merchant_lifecycle(test,mod):
     game.state=game.State.Shop
     game.gold=gold
     mod.shop.rerollsThisRound=r
+
+
+func after_layout(test,mod):
+    var ids=mod._identity()
+    var gold=mod.game.gold
+    mod.delay=10.0
+    for step in range(2):
+        for i in range(120):
+            yield(test.create_timer(0.02),"timeout")
+            if not mod.auto_play or not mod.choices.empty():break
+        test._check(mod.auto_play and mod.layout_round==mod.game.curRound and mod.phase=="combat" and mod._ready_to_fight(),"verified post-layout decision "+str(step))
+        test._check(mod.game.gold==gold and ids==mod._identity() and mod.game.startCombatButton.starts==0,"never return to shopping after verified layout")
+        if step==0:
+            mod.run.emit_signal("pressed")
+            test._check(not mod.launcher.layout_proof.empty() and mod.layout_round==-1 and mod.choices.empty(),"hold proof but no live layout")
+            mod.run.emit_signal("pressed")
+    mod.delay=0.1

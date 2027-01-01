@@ -1,4 +1,4 @@
-extends Reference
+extends "res://mods/ai_assist/merchant_journal.gd"
 # 只与本次启动的进程交换文件。会话名不可复用，盘面和回执各最多一份。
 const MANIFEST_SHA = "__BPB_MANIFEST_SHA__"
 const ENGINE_SHA = "__BPB_ENGINE_SHA__"
@@ -6,7 +6,6 @@ const DEFAULT_SHA = "6b3a21b39f85bc9aaf7e77c84272b7d4784bcb4b5fa3ff9125c45fb12ff
 const CONFIG = "user://bpb_ai_provider.json"
 const IPC = "user://bpb_ai_ipc"
 var root = OS.get_executable_path().get_base_dir().plus_file("bpb_ai")
-var expected = ""
 var legacy = false
 var disabled = false
 var session = ""
@@ -17,138 +16,14 @@ var deadline = 0
 var next_poll = 0
 var lifetime=preload("res://mods/ai_assist/worker_lifetime.gd").new()
 var closing=lifetime.closing
-# 只在本局内存保留已验证的购物问答。停止仍退出进程，恢复只重建推理上下文。
-var journal = []
-var journal_bytes = 0
-var paused_at = ""
-var paused_model = ""
-var replay = -1
-var over_limit = false
-var recovering = false
-var merchant_epoch=[]
-var paused_objects=[]
-var paused_revision=-1
-var preview_pending=false
-var user_resume=false
-var context=""
-var previous_id=""
-var last_ticket=""
-var journal_context=""
-var checkpoint=preload("res://mods/ai_assist/merchant_checkpoint.gd").new()
-var last_action=[]
-func forget():
-    journal.clear()
-    journal_bytes = 0
-    paused_at = ""
-    paused_model = ""
-    replay = -1
-    over_limit = false
-    recovering = false
-    paused_objects.clear()
-    paused_revision=-1
-    journal_context=""
-func epoch(host):
-    return [host.game.curRound,host.game.curClass,host.game.curLoadout,host.game.curMode,host.game.PLAYER.get_instance_id()]
-func observe(host):
-    checkpoint.observe_launcher(host,self)
-func known_shop(host):
-    return not merchant_epoch.empty() and merchant_epoch==epoch(host) and host.game.state==host.game.State.Shop
-func complete(host,before):
-    preview_pending=false
-    var completed_ticket=last_ticket
-    checkpoint.completed(host,before,last_action,completed_ticket)
-    last_ticket=""
-    last_action=[]
-    if journal.empty() or over_limit:return
-    if completed_ticket=="" or journal.back().get("ticket")!=completed_ticket or journal.back().complete or host.cycle.progress_key(JSON.parse(journal.back().state).result)!=host.cycle.progress_key(before):
-        forget()
-    else:
-        journal.back().complete=true
-func seal_after(state):
-    if not journal.empty() and journal.back().complete and journal.back().after=="":
-        journal.back().after=JSON.print(state).sha256_text()
-func interrupt(host,pause_shop):
-    var idle=host.sequence.queue.empty() and host.sequence.hand==null and host.mounts.pending==null and host.recipes.pending==null and host.arrangement==null
-    if known_shop(host):
-        if not idle:
-            checkpoint.interrupt_partial()
-        elif host.auto_play:
-            if not checkpoint.save(host,host._snapshot(),"pause"):
-                checkpoint.mark_gap()
-    if idle and pause_shop and host.auto_play and not journal.empty() and not over_limit and host.layout_round==-1 and not host.cycle.waiting:
-        var state=host._snapshot()
-        var stable=not state.empty() and not host.capture_pending and state.round==journal[0].round
-        var finished=journal.back().complete and host.cycle.progress_pending!=""
-        if stable and (host._unchanged() or finished):
-            if finished:
-                seal_after(state)
-            paused_at=JSON.print(state).sha256_text()
-            paused_objects=host._identity()
-            paused_model=expected
-            paused_revision=checkpoint.revision
-            replay=-1
-            recovering=false
-            return
-    forget()
-func check_pause(host):
-    if paused_at!="":
-        var state=host._snapshot()
-        if state.empty() or host.capture_pending or paused_revision!=checkpoint.revision or paused_at!=JSON.print(state).sha256_text() or paused_objects!=host._identity():
-            forget()
 func stale(host):
     if known_shop(host) or recovering:
         host._fail("本轮商店快照无法安全恢复，已停止自动，避免重复收包或交易。")
         return
     waiting=false
     host._stale()
-func remember(host,response):
-    if response.phase!="shop" or response.actions[0].type=="store_all":
-        if response.phase!="layout":
-            forget()
-        return
-    merchant_epoch=epoch(host)
-    checkpoint.save(host,host.current,"ai")
-    var state=host.signature
-    if over_limit:return
-    if not journal.empty() and journal.back().state==state and not journal.back().complete and journal.back().action==JSON.print(response.actions):
-        journal.back().ticket=last_ticket
-        return
-    if not journal.empty() and (not journal.back().complete or journal.back().after!=state.sha256_text()):
-        forget()
-        over_limit=true # no truncated history replays
-    journal_bytes+=state.to_utf8().size()
-    if over_limit or journal.size()>=128 or journal_bytes>4194304:
-        forget()
-        over_limit=true
-        host.run.hint_tooltip="本轮记录不可完整重放，恢复时不重复入店。"
-        return
-    journal.append({"state":state,"round":host.current.round,"action":JSON.print(response.actions),"complete":false,"after":"","ticket":last_ticket})
-func begin_request(host):
-    context=""
-    previous_id=""
-    last_ticket=""
-    if known_shop(host):
-        checkpoint.save(host,host.current,"manual")
-    if paused_at!="" and paused_revision==checkpoint.revision and paused_model==expected and paused_at==host.signature.sha256_text() and paused_objects==host.objects and not journal.empty():
-        replay=0
-        recovering=true
-        context=journal_context
-        host.run.hint_tooltip="正在恢复本轮购物记录…"
-    else:
-        forget()
-        if known_shop(host):
-            if not user_resume:
-                host._fail("同回合上下文已丢失，已停止自动，不重复入店。")
-                return false
-            context="merchant_resume.v1"
-            journal_context=context
-            host.run.hint_tooltip="按当前实际商店重新决策；历史可能不完整，不重复入店。"
-    user_resume=false
-    paused_at=""
-    paused_model=""
-    return true
 func snapshot_status(host):
-    return checkpoint.snapshot_status(host,recovering)
+    return checkpoint.snapshot_status(host,false)
 func expired(host,now):
     return checkpoint.expired(host,now,waiting,preview_pending,deadline)
 func retire_preview(host):
@@ -167,8 +42,7 @@ func retire_preview(host):
     if host.choices[0].type!="store_all":
         context="merchant_refresh.v1"
         previous_id=last_ticket
-        forget() # retired proposal cannot be replayed as if executed
-        over_limit=true
+        retire_unexecuted(host)
     host._request()
     return true
 func engine():
@@ -268,6 +142,7 @@ func request(host):
             host.run.hint_tooltip="正在等待上一个模型进程退出…"
             return
     elif context!="merchant_refresh.v1":
+        verified_stage(host)
         seal_after(host.current)
         if known_shop(host):checkpoint.save(host,host.current,"ai")
     if not journal.empty() and journal[0].round!=host.current.round:forget()
@@ -329,11 +204,21 @@ func tick(host,now):
         host.run.hint_tooltip = ""
     if not sent:
         var status=snapshot_status(host)
-        if status=="pending" or (recovering and status=="permissions"):
+        if status=="pending":
             return
         if status=="changed":
             stale(host)
             return
+        # A cooldown may expire after the last replayed preview. Retire
+        # that ticket explicitly, keeping the completed prefix in the worker.
+        if recovering and replay<0 and not journal.empty() and not journal.back().complete and journal.back().state!=host.signature:
+            context="merchant_refresh.v1"
+            previous_id=last_ticket
+            retire_unexecuted(host)
+        # request() can precede this send by multiple frames. snapshot_status
+        # verified unchanged inventory and offers, but the masks may now differ.
+        if replay<0 and not journal.empty() and journal.back().complete:
+            journal.back().after=host.signature.sha256_text()
         if not _send(host):
             host._fail("无法向本机模型提交盘面。")
             return
@@ -351,7 +236,7 @@ func tick(host,now):
     var status=snapshot_status(host)
     # Retain the actual validated response file and ticket until readback is
     # stable. Worker cannot accept another request while this response exists.
-    if status=="pending" or (recovering and status=="permissions"):
+    if status=="pending":
         return
     waiting=false
     if Directory.new().remove(path)!=OK:
@@ -361,9 +246,10 @@ func tick(host,now):
         stale(host)
         return
     if replay >= 0:
-        if response.get("phase") != "shop" or JSON.print(response.actions) != journal[replay].action:
+        if not replay_matches(response):
             host._fail("购物记录与模型决策不一致，已停止自动。")
             return
+        last_ticket=host.ticket
         replay += 1
         if replay == journal.size():
             replay = -1
@@ -375,21 +261,24 @@ func tick(host,now):
         return
     if status=="permissions":
         var finishing=response.get("phase")=="wait" or (response.get("phase")=="shop" and not response.actions.empty() and response.actions[0].type=="store_all")
-        if recovering or (not finishing and (response.get("phase")!="shop" or response.actions.empty())):
+        if not finishing and (response.get("phase")!="shop" or response.actions.empty()):
             stale(host)
             return
         if not finishing:
             merchant_epoch=epoch(host)
             context="merchant_refresh.v1"
             previous_id=host.ticket
-            forget()
-            over_limit=true
+            retire_unexecuted(host)
         host.counter+=1
         host.ticket="%d-%d"%[now,host.counter]
         sent=false
         waiting=true
         next_poll=0
         return
+    if recovering and response.get("phase")=="shop" and response.has("merchant"):
+        if typeof(response.merchant)!=TYPE_DICTIONARY or response.merchant.get("verified_actions")!=confirmed:
+            host._fail("已确认的购物步数不一致，未执行新操作。")
+            return
     last_ticket=host.ticket
     last_action=response.actions.duplicate(true)
     host.ticket = ""
