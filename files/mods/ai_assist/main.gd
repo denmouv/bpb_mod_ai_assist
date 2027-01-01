@@ -145,6 +145,7 @@ func _toggle_auto():
             _sync_button(false,"等待房间开放购物")
             return
         room_auto_requested = true
+    launcher.history.observe(self,launcher,true)
     manual_layer = game.inventoryEditMode
     auto_play = true
     launcher.user_resume=true
@@ -351,8 +352,6 @@ func _fail(message):
     push_warning("AI 辅助：" + message)
 
 func _menu_closed():
-    # Only an observed same-room native boundary may close transient UI
-    # without erasing explicit Auto. Normal mode unchanged.
     if room_auto_requested and cycle.room_boundary(self):
         cycle.pause_room(self)
         _sync_strip()
@@ -380,8 +379,8 @@ func bpb_configure():
     _panel()
     weight_panel.open()
     return true
-
-
+func bpb_action_history():
+    return launcher.history.report()
 func bpb_can_unload():
     return not auto_play and not room_auto_requested and launcher.closing.empty() and (not is_instance_valid(weight_panel) or not weight_panel.store.busy)
 
@@ -392,6 +391,7 @@ func bpb_unload():
     if is_instance_valid(weight_panel):
         weight_panel.modal.hide()
         weight_panel.queue_free()
+    launcher.history.signals.detach()
     active = false
     set_process(false)
     set_process_input(false)

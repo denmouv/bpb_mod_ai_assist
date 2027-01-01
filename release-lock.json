@@ -1,9 +1,9 @@
 {
-  "version": "1.5.2",
+  "version": "1.5.3",
   "bytes": 11081216,
   "runtime": "29060132a9c2a609727d2b6506f8f498dec5f33ed9168b92af734ddd3d1392e8",
   "manifest": "3787551d1e2d249f145a6781accd2a3b1a6ec23ac40f983f03c300de78c93ee9",
   "engine": "9ee38d6b20e27a53e6c8cd9dcf92bbfb8057e9f03e18fac54800ea14bcdbfe41",
-  "release": "045e53c365a9d2c295a7ad0186541fabed550c7d6d734941f5a60fe3781c3db7",
-  "market": "69217c2815bceb1755524769a9dbb5b04527efc941bd57f8ac67dee03b23b7e6"
+  "release": "cdad362a1ed3e0788f2aa016b9cee9da74e8408e4dc758b5fd492a8fba49288a",
+  "market": "f259109eb4fd74eb5a2190ff3efd797b83cdc0755658a2f94cb2c6e9918d4274"
 }

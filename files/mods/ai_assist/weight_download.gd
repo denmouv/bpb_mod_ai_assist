@@ -114,7 +114,7 @@ func poll(store):
         return
     if status == HTTPClient.STATUS_CONNECTED and not sent:
         sent = true
-        var request_headers = ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.5.2"]
+        var request_headers = ["Accept-Encoding: identity","User-Agent: BPB-AI-Assist/1.5.3"]
         if listing:
             request_headers += [V2_ACCEPT,"Cache-Control: no-cache","Pragma: no-cache"]
         if client.request(HTTPClient.METHOD_GET, path, request_headers) != OK:

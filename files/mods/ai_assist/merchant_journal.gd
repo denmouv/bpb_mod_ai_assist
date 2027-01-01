@@ -41,14 +41,49 @@ func forget():
     journal_context=""
 func epoch(host):
     return [host.game.curRound,host.game.curClass,host.game.curLoadout,host.game.curMode,host.game.PLAYER.get_instance_id()]
+var history=preload("res://mods/ai_assist/manual_history.gd").new()
+
+# A manual transaction can finish the exact pending decision only when
+# both the vanilla signal and the post-state identify the same action.
+func match_manual(host,before,after,a):
+    if paused_at.empty() or journal.empty() or journal.back().complete or not known_shop(host):return
+    if host.cycle.progress_key(before)!=paused_key or not layout_proof.empty():return
+    var row=journal.back()
+    if row.phase!="shop" or row.state.sha256_text()!=paused_at:return
+    var offered=JSON.parse(row.action).result[0]
+    if offered.type!=a.type or offered.has("enable") or offered.has("disable"):return
+    if a.type in ["buy","freeze"]:
+        if offered.slot!=a.slot:return
+    elif a.type in ["sell","trade","place","store"]:
+        var old=before.board+before.storage
+        if old[int(offered.index)].uid!=a.uid:return
+    elif a.type!="reroll":
+        return
+    if a.type in ["buy","place"]:
+        var placed=history.by_id(after.board,a.uid)
+        if offered.has("x"):
+            if placed==null or placed.x!=offered.x or placed.y!=offered.y or placed.rot!=offered.rot:return
+        elif placed!=null:return
+    row.complete=true
+    row.after=checkpoint.raw_sha
+    row.origin="manual"
+    confirmed+=1
+    paused_at=checkpoint.raw_sha
+    paused_key=checkpoint.physical_sha
+    paused_revision=checkpoint.revision
+    paused_objects=host._identity()
+    handed_layer=after.layer
+
 func observe(host):
-    checkpoint.observe_launcher(host,self)
+    history.observe(host,self)
 func known_shop(host):
     return not merchant_epoch.empty() and merchant_epoch==epoch(host) and host.game.state==host.game.State.Shop
 func complete(host,before):
     preview_pending=false
     var completed_ticket=last_ticket
     checkpoint.completed(host,before,last_action,completed_ticket)
+    if last_action.size()==1 and completed_ticket!="":
+        history.trace("ai",last_action[0].type,last_action[0],true)
     last_ticket=""
     last_action=[]
     if journal.empty() or over_limit:return

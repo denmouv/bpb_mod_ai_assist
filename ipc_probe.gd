@@ -3,6 +3,7 @@ extends Reference
 
 func run(test,mod):
     yield(test.create_timer(0.15),"timeout")
+    load("res://manual_signals_probe.gd").new().run(test)
     var service = mod.launcher
     var store = mod.weight_panel.store
     test._check(service.configure() == "" and service.expected == service.DEFAULT_SHA, "automatic G432 migration")
@@ -139,6 +140,7 @@ func pause_test(test,mod):
     mod._close()
     mod.game.gold = gold
     yield(merchant_lifecycle(test,mod),"completed")
+    yield(manual_history(test,mod),"completed")
     mod.delay = delay
     Directory.new().remove("res://resume-test")
 
@@ -329,3 +331,52 @@ func after_layout(test,mod):
             test._check(not mod.launcher.layout_proof.empty() and mod.layout_round==-1 and mod.choices.empty(),"hold proof but no live layout")
             mod.run.emit_signal("pressed")
     mod.delay=0.1
+
+
+func manual_history(test,mod):
+    var svc=mod.launcher
+    var history=svc.history
+    load("res://manual_history_probe.gd").new().run(test,mod)
+    var game=mod.game
+    var old_round=game.curRound
+    var gold=game.gold
+    var count=mod.shop.rerollsThisRound
+    var offer=mod.shop.slots[2]
+    game.curRound+=1
+    svc.observe(mod)
+    var before=mod._snapshot()
+    offer.onReserveButtonPressed()
+    var note={"kind":"reserve","slot":2,"reserved":offer.reserved,"uid":before.shop[0].uid,"gid":before.shop[0].gid}
+    history.batch.append(note)
+    history.consume(mod,svc,mod._snapshot())
+    test._check(history.manual_count==1 and history.acts.freeze==1 and svc.journal.empty(),"observe player before first activation")
+    offer.onReserveButtonPressed()
+    history.batch.append(dict_note(note,offer.reserved))
+    history.consume(mod,svc,mod._snapshot())
+    yield(wait_offer(test,mod),"completed")
+    var ticket=mod.counter
+    mod.run.emit_signal("pressed")
+    test._check(mod.steps.button(game,mod.shop,{"type":"reroll"},mod.util),"player performs displayed reroll")
+    mod.shop.rerollsThisRound+=1
+    history.batch.append({"kind":"refresh","uid":"","gid":-1,"slot":-1,"rerolls":count+1,"gold":game.gold})
+    history.consume(mod,svc,mod._snapshot())
+    test._check(history.acts.get("reroll")==1 and svc.confirmed==1 and svc.journal.back().get("origin")=="manual","exact player action linked")
+    yield(wait_offer(test,mod),"completed")
+    test._check(mod.counter==ticket+2 and game.gold==gold-1 and svc.confirmed==1,"manual step verified in fresh session without charging twice")
+    mod.run.emit_signal("pressed")
+    history.batch=[note,dict_note(note,not note.reserved)]
+    var prior=svc.checkpoint.revision
+    history.consume(mod,svc,mod._snapshot())
+    test._check(svc.checkpoint.revision>prior and history.lost and history.manual_count==3,"two notices do not invent a successful trade")
+    mod._close()
+    game.curRound=old_round
+    game.gold=gold
+    mod.shop.rerollsThisRound=count
+    svc.observe(mod)
+    test._check(history.manual_count==0 and history.recent.empty(),"new round resets manual history")
+
+
+func dict_note(note,reserved):
+    var copy=note.duplicate()
+    copy.reserved=reserved
+    return copy
