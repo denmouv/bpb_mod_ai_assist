@@ -219,7 +219,7 @@ func reset_room(keep_shop=false):
 
 func arm_room(host):
     var context = host.steps._room_context(host)
-    if context.empty() or host.steps.room_state(host)!="eligible":
+    if context.empty() or not host.steps.room_state(host) in ["eligible","shopping"]:
         return false
     if host.game.curRound<1 or host.game.curRound>18:
         return false
@@ -299,7 +299,7 @@ func room_tick(host,now):
     if game.state!=game.State.Shop:
         return true
     if game.curRound==room_round:
-        if room_handoff and host.steps.room_state(host)=="eligible" and host._available():
+        if room_handoff and host.steps.room_state(host) in ["eligible","shopping"] and host._available():
             waiting=false
             host.auto_play=true
             host.manual_layer=game.inventoryEditMode
@@ -313,7 +313,7 @@ func room_tick(host,now):
     if game.curRound!=room_round+1 or room_round>=18:
         host._close()
         return true
-    if host.steps.room_state(host)!="eligible" or not host._available():
+    if not host.steps.room_state(host) in ["eligible","shopping"] or not host._available():
         return true
     room_round = game.curRound
     waiting = false

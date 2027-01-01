@@ -27,22 +27,20 @@ var launcher = preload("res://mods/ai_assist/launcher.gd").new()
 var layout_round = -1
 var phase = ""
 func _input(event):
-    if (auto_play or room_auto_requested) and event.is_pressed() and not event.is_echo() and not _strip_event(event):
+    var desired = auto_play or room_auto_requested
+    if _strip_pointer(event,desired) or (desired and event.is_pressed() and not event.is_echo() and not _strip_event(event)):
         _close(true)
 func _notification(what):
     if what == NOTIFICATION_WM_FOCUS_OUT and (auto_play or room_auto_requested) and active and is_instance_valid(popup):
         _close(true)
 func _sync_strip():
-    # Shop visibility is independent of temporary native action blockers.
-    # A cancelled switch or a lingering combat scene must never erase the entry.
     if not is_instance_valid(popup):
         return
     popup.visible = active and game.state == game.State.Shop and not game.isMenuOpen()
     if popup.visible:
         _position_strip()
     var desired = auto_play or room_auto_requested
-    run.text = "停止" if desired else "自动"
-    run.disabled = not desired and (arrangement != null or not _available())
+    _sync_button(desired, "" if desired or not popup.visible else _strip_problem(self))
 func _process(_delta):
     if not _install():
         return
@@ -138,11 +136,13 @@ func _toggle_auto():
     if auto_play or room_auto_requested:
         _close(true)
         return
-    if not _available() or arrangement != null or (is_instance_valid(weight_panel) and weight_panel.store.busy):
+    if _strip_problem(self) != "":
+        _sync_strip()
         return
     var room = steps.room_state(self)
     if room!="normal":
-        if room!="eligible" or not cycle.arm_room(self):
+        if not cycle.arm_room(self):
+            _sync_button(false,"等待房间开放购物")
             return
         room_auto_requested = true
     manual_layer = game.inventoryEditMode

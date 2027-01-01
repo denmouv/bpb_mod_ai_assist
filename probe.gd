@@ -18,7 +18,6 @@ func _add(parent, node, key):
 func _init():
     call_deferred("_run")
 
-
 func _run():
     _check(ProjectSettings.load_resource_pack("res://candidate.zip", true), "runtime mount")
     var main = _add(root, Node.new(), "Main")
@@ -65,7 +64,8 @@ func _run():
     var offer = TestOffer.new()
     offer.item = sword
     shop.slots = [{"bought": true}, {"bought": false, "item": null}, offer]
-    var mod = _add(main, load("res://mods/ai_assist/main.gd").new(), "Mod_ai_assist")
+    var skin = load("res://skin_probe.gd").new()
+    var mod = skin.install(self,main,game)
     yield(self, "idle_frame")
     _check(not mod.popup.visible and mod.weight_panel == null, "no title or settings popup")
     game.state = game.State.Shop
@@ -79,9 +79,9 @@ func _run():
     _check(mod.popup.rect_size == Vector2(286,56) and mod.popup.get_child_count() == 5, "only auto delay controls")
     var fixture = _add(root, load("res://weight_probe.gd").new(), "WeightFixture")
     fixture.seed_profile()
-    load("res://skin_probe.gd").new().verify(self, mod)
+    skin.verify(self, mod)
     mod.delay = 10.0
-    mod.run.emit_signal("pressed")
+    skin.click(mod.run)
     _check(mod.run.clicks == 1 and mod.credits.clicks == 0 and mod.auto_play and mod.preparing, "native auto click isolated")
     _check(mod.run.text == "停止", "stop caption")
     _check(mod._snapshot().board[0].has("uid"), "P3 instance")

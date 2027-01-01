@@ -97,11 +97,12 @@ func room_state(host):
     if context.own.readyForCombat:
         return "ready"
     if (game.state!=game.State.Shop or not game.canSwitchToCombat or game.draggedItem!=null
-        or not timer.timerActive or not (timer.remainingRoundTime>0)
+        or game.curRound<1 or game.curRound>18 or not timer.timerActive or not (timer.remainingRoundTime>0)
         or not is_instance_valid(timer.waitingLabel) or timer.waitingLabel.visible
-        or not _ready_button_enabled(timer.readyButton)):
+        or not is_instance_valid(timer.readyButton) or not timer.readyButton is BaseButton):
         return "waiting"
-    return "eligible"
+    # 局内购物与按下 Ready 是两项权限。等待开店和已经准备的玩家仍不可购物。
+    return "eligible" if _ready_button_enabled(timer.readyButton) else "shopping"
 
 
 func room_ready(host):
