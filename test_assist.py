@@ -1,4 +1,4 @@
-"""1.5.1 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
+"""1.5.2 单包和隔离 Godot 测试。测试用替身不运行组件或游戏。"""
 
 import io
 import json
@@ -56,7 +56,7 @@ def test_package(tmp_path):
     with ZipFile(original) as z, ZipFile(runtime) as r:
         assert set(z.namelist()) == {*pack.MEMBERS, pack.PAYLOAD, "mod.json", "README.md"}
         spec = json.loads(z.read("mod.json"))
-        assert spec["version"] == lock["version"] == "1.5.1"
+        assert spec["version"] == lock["version"] == "1.5.2"
         assert z.read(pack.PAYLOAD) == PAYLOAD
         assert len(r.namelist()) == len(spec["files"])
         for entry in spec["files"]:
@@ -111,6 +111,7 @@ def runtime(root):
                     b"OS.execute(",
                     b'Engine.get_main_loop().root.get_node("WeightFixture").execute(',
                 )
+                body = body.replace(b"OS.is_process_running(",b'Engine.get_main_loop().root.get_node("WeightFixture").process_running(')
                 body = body.replace(b"HTTPClient.new()", b'load("res://weight_mock.gd").new()')
                 assert b"OS.execute" not in body and b"HTTPClient.new" not in body
             dst.writestr(name, body)
@@ -204,6 +205,10 @@ def test_godot(tmp_path):
 
 def test_room_carry(tmp_path):
     _, _, log = run_godot_fixture(tmp_path,"carry_probe.gd","ROOM_AUTO_CARRY checks=34 failed=0")
+
+
+def test_finish_safety(tmp_path):
+    _, _, log = run_godot_fixture(tmp_path,"finish_probe.gd","FINISH_SAFETY checks=21 failed=0")
 
 
 def test_receipt_mismatch(tmp_path):

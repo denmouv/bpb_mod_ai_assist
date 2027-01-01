@@ -26,15 +26,12 @@ var settle = 0
 var launcher = preload("res://mods/ai_assist/launcher.gd").new()
 var layout_round = -1
 var phase = ""
-
 func _input(event):
     if (auto_play or room_auto_requested) and event.is_pressed() and not event.is_echo() and not _strip_event(event):
         _close(true)
-
 func _notification(what):
     if what == NOTIFICATION_WM_FOCUS_OUT and (auto_play or room_auto_requested) and active and is_instance_valid(popup):
         _close(true)
-
 func _sync_strip():
     # Shop visibility is independent of temporary native action blockers.
     # A cancelled switch or a lingering combat scene must never erase the entry.
@@ -46,13 +43,15 @@ func _sync_strip():
     var desired = auto_play or room_auto_requested
     run.text = "停止" if desired else "自动"
     run.disabled = not desired and (arrangement != null or not _available())
-
 func _process(_delta):
     if not _install():
         return
     _sync_strip()
     var now = OS.get_ticks_msec()
-    launcher.maintain(now)
+    if launcher.maintain(now,self):return
+    launcher.observe(self)
+    if launcher.expired(self,now) or cycle.clear_timed_out(self,now):
+        return
     # The native room timer may end a shop even before our own Ready.
     # Observe that boundary before processing any pending shop action.
     if room_auto_requested and cycle.room_tick(self,now):
@@ -89,6 +88,9 @@ func _process(_delta):
             _fail("战前核验被打断，已停止自动。")
             return
         if cycle.transient(self):
+            if launcher.known_shop(self):
+                launcher.preview_pending=not launcher.waiting and not choices.empty()
+                return # keep the verified live merchant session through animation
             if settle == 0:
                 _cancel()
                 next_step = 0
@@ -114,7 +116,6 @@ func _process(_delta):
             return
     if next_step > 0 and now >= next_step:
         _execute()
-
 func _read():
     _cancel()
     current = _snapshot()
@@ -131,10 +132,8 @@ func _read():
     signature = JSON.print(current)
     objects = _identity()
     return true
-
 func _offer(actions, decision):
     policy.review(self,actions,decision)
-
 func _toggle_auto():
     if auto_play or room_auto_requested:
         _close(true)
@@ -148,22 +147,20 @@ func _toggle_auto():
         room_auto_requested = true
     manual_layer = game.inventoryEditMode
     auto_play = true
+    launcher.user_resume=true
     _sync_strip()
     _panel()
     weight_panel.store.prepare()
     preparing = true
     run.hint_tooltip = "正在准备模型…"
-
 func _schedule():
     var duration = delay
     # 预览可能被动画或输入阻塞中断。仅已核验整盘后的开战可免去重复等待。
     if phase == "layout" or (phase == "combat" and layout_round != current.round):
         duration = max(3.0, delay)
     next_step = OS.get_ticks_msec() + int(duration * 1000)
-
 func _ready_to_fight():
     return mounts.pending==null and recipes.verified(self,current) and mounts.complete(current)
-
 func _stop(pause_shop):
     launcher.interrupt(self,pause_shop and not preparing)
     mounts.pending = null
@@ -196,6 +193,7 @@ func _execute():
     if choices.empty() or not _unchanged():
         _stale()
         return
+    launcher.preview_pending=false
     var choice = choices[0]
     if choice.type == "arrange":
         _execute_arrangement(choice)
@@ -221,7 +219,7 @@ func _execute():
             layout_assets = {}
             cycle.enter(self)
             return
-        settle = OS.get_ticks_msec() + (800 if choice.type == "reroll" else 100)
+        cycle.shop_button_done(self,choice)
         return
     if phase == "mount" and not mounts.begin(self,choice):
         _fail("当前宝石或孔位已变化，未镶嵌。")
@@ -311,6 +309,8 @@ func _stale():
         _fail("战前盘面或配方已改变，已停止自动。")
         return
     if auto_play and current.get("round", game.curRound) == game.curRound:
+        if launcher.retire_preview(self):
+            return
         _cancel()
         next_step = 0
         settle = OS.get_ticks_msec() + 300
@@ -322,7 +322,7 @@ func _request():
         game.gridStorage.close()
         settle = OS.get_ticks_msec()+200
         return
-    if not auto_play or not _read():
+    if not auto_play or not _read() or not cycle.shop_progress(self,current):
         return
     if room_auto_requested:
         cycle.finish_room_handoff(self)

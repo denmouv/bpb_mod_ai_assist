@@ -41,6 +41,9 @@ func begin(host, action, undo = false):
                 if not socket.isEmpty():
                     _step("unsocket",socket.getGem(),{},socket)
         _step("normal")
+        if not undo and host.phase=="shop":
+            host.cycle.clear_deadline=0
+            host.cycle.clear_key=""
     else:
         var target = host._node(action)
         if not is_instance_valid(target):
@@ -323,6 +326,8 @@ func process(host,now):
             host.arrangement = {"before":old,"mode":"rollback","earliest":now+100,"deadline":now+4000}
             host._sync_strip()
         else:
+            if host.phase=="shop" and origin!="store_all":
+                host.cycle.shop_completed(host,before)
             host.settle = now+550
 
 

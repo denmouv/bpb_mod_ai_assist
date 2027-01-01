@@ -285,6 +285,12 @@ func seed_profile():
     file.close()
 
 
+# Synthetic worker IDs are unique to these fixture calls, not OS PIDs.
+var fixture_children={}
+var fixture_child_serial=1000
+func process_running(pid):
+    return fixture_children.has(pid) and not File.new().file_exists(fixture_children[pid].plus_file("fixture-exited"))
+
 # Python 线程核对调用参数，只在临时目录响应，绝不执行包内文件。
 func execute(path,args,blocking):
     var token = args.back() if args[0] != "--game" else args[3]
@@ -294,4 +300,9 @@ func execute(path,args,blocking):
         return -1
     file.store_string(JSON.print({"path":path,"args":args,"blocking":blocking,"pid":OS.get_process_id(),"home":ProjectSettings.globalize_path("user://")}))
     file.close()
-    return 1 if Directory.new().rename(src+".tmp",src+".json") == OK else -1
+    if Directory.new().rename(src+".tmp",src+".json")!=OK:return -1
+    if "--session" in args:
+        fixture_child_serial+=1
+        fixture_children[fixture_child_serial]="user://bpb_ai_ipc/"+token
+        return fixture_child_serial
+    return 1

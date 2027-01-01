@@ -3,6 +3,137 @@ extends Reference
 var waiting = false
 var start_time = 0
 var previous_round = 0
+# Guard genuine native-completed actions, not inference requests. No forced
+# FINISH or change of action probabilities; an explicit stop protects user.
+const CYCLE_VISITS=3
+const MAX_OBSERVED_STATES=256
+var progress_round=0
+var progress_pending=""
+var progress_visits={}
+var progress_order=[]
+var clear_deadline=0
+var clear_key=""
+
+func clear_timed_out(host,now):
+    if clear_deadline>0 and now>=clear_deadline:
+        host._fail("已选择开战，但物品持续无法收纳；已停止自动，不强制开战。")
+        return true
+    return false
+
+func review_clear(host,actions,decision):
+    if decision.get("phase")=="wait":
+        if decision.get("wait_reason")!="finish_clear_pending" or typeof(actions)!=TYPE_ARRAY or not actions.empty() or host.current.can_store_all or host.current.choose_one:
+            host._fail("开战待收纳回执不符。")
+            return true
+        var key=progress_key(host.current)
+        if clear_deadline==0:
+            clear_deadline=OS.get_ticks_msec()+5000
+            clear_key=key
+        if key!=clear_key or clear_timed_out(host,OS.get_ticks_msec()):
+            if key!=clear_key:
+                host._fail("待收纳期间实物状态已变化。")
+            return true
+        host.phase="wait"
+        host.next_step=0
+        host.run.hint_tooltip="已选开战，等待原版物品可收纳后正常战前摆放…"
+        host.settle=OS.get_ticks_msec()+150
+        return true
+    if clear_deadline>0 and not (decision.get("phase")=="shop" and typeof(actions)==TYPE_ARRAY and actions.size()==1 and actions[0].get("type")=="store_all" and host.current.can_store_all and progress_key(host.current)==clear_key):
+        host._fail("待收纳阶段回执或实物不符，未开战。")
+        return true
+    return false
+
+
+func shop_diagnostic(d):
+    var m=d.get("merchant")
+    if typeof(m)!=TYPE_DICTIONARY or typeof(m.get("finish_offered"))!=TYPE_BOOL:
+        return ""
+    if not m.finish_offered:
+        var reason="原版当前不允许开战"
+        if m.get("choose_one",false):
+            reason="原版选一商店"
+        elif m.get("roots",-1)==0:
+            reason="尚无持有物品"
+        return "开战候选未出现："+reason
+    var p=m.get("finish_probability")
+    var group=m.get("selected_group")
+    var mass=m.get("group_mass")
+    var chosen=m.get("chosen")
+    if not typeof(p) in [TYPE_INT,TYPE_REAL] or not (p>=0 and p<=1) or not typeof(chosen)==TYPE_STRING or not typeof(mass)==TYPE_ARRAY or not (typeof(group) in [TYPE_INT,TYPE_REAL] and group>=0 and group<mass.size() and group==int(group)):
+        return ""
+    var weight=mass[int(group)]
+    if not typeof(weight) in [TYPE_INT,TYPE_REAL] or not (weight>=0 and weight<=1.0001):
+        return ""
+    return "开战 %.1f%% · 选中 %s 组 %.1f%% · 已确认 %d 步" % [100*p,chosen,100*weight,int(m.get("verified_actions",0))]
+
+
+func reset_shop_progress():
+    progress_round=0
+    progress_pending=""
+    progress_visits.clear()
+    progress_order.clear()
+    clear_deadline=0
+    clear_key=""
+
+
+func progress_key(state):
+    var copy=state.duplicate(true)
+    for key in ["can_finish","can_combat","can_store_all","can_move_bags","can_reroll"]:
+        copy.erase(key)
+    for row in copy.board+copy.storage+copy.shop:
+        for key in row.keys():
+            if key.begins_with("can_") or key=="buyable":
+                row.erase(key)
+        for gem in row.get("mounts",[]):
+            gem.erase("can_lock")
+    return JSON.print(copy,"",true).sha256_text()
+
+
+func remember_progress(key,increment):
+    var visits=progress_visits.get(key,0)+increment
+    progress_visits[key]=visits
+    progress_order.erase(key)
+    progress_order.append(key)
+    # Bound local diagnostic memory, not number of legal merchant actions.
+    if progress_order.size()>MAX_OBSERVED_STATES:
+        progress_visits.erase(progress_order.pop_front())
+    return visits
+
+
+func shop_completed(host,before):
+    if host.phase!="shop":
+        return
+    host.launcher.complete(host,before)
+    if progress_round!=before.round:
+        reset_shop_progress()
+        progress_round=before.round
+    progress_pending=progress_key(before)
+    if not progress_visits.has(progress_pending):
+        remember_progress(progress_pending,1)
+
+
+func shop_button_done(host,choice):
+    shop_completed(host,host.current)
+    host.settle=OS.get_ticks_msec()+(800 if choice.type=="reroll" else 100)
+
+
+func shop_progress(host,state):
+    if progress_round!=state.round:
+        reset_shop_progress()
+        progress_round=state.round
+    if progress_pending.empty():
+        return true
+    var key=progress_key(state)
+    var before=progress_pending
+    progress_pending=""
+    if key==before:
+        host._fail("商店操作完成后没有可确认的实际变化，已停止自动，不重复交易。")
+        return false
+    var visits=remember_progress(key,1)
+    if visits>=CYCLE_VISITS:
+        host._fail("本轮已多次回到同一经营状态，已停止自动，避免循环操作。")
+        return false
+    return true
 
 
 func enter(host):
@@ -76,6 +207,7 @@ var room_handoff = false
 
 
 func reset_room():
+    reset_shop_progress()
     room_context = {}
     room_round = 0
     room_handoff = false

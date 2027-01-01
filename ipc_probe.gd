@@ -138,5 +138,135 @@ func pause_test(test,mod):
     test._check(not mod.auto_play and mod.choices.empty() and service.journal.empty() and mod.game.gold==gold+1,"replay mismatch stops")
     mod._close()
     mod.game.gold = gold
+    yield(merchant_lifecycle(test,mod),"completed")
     mod.delay = delay
     Directory.new().remove("res://resume-test")
+
+
+# Existing mock runs the real client IPC/sequence code, never the native model.
+# It makes one actual synthetic native-method purchase/freeze/reroll per call.
+func merchant_lifecycle(test,mod):
+    var service=mod.launcher
+    var game=mod.game
+    var gold=game.gold
+    var r=mod.shop.rerollsThisRound
+    var round_no=game.curRound
+    game.curRound+=1
+    service.observe(mod)
+    yield(wait_offer(test,mod),"completed")
+    var owned=mod._identity()
+    var count=mod.counter
+    mod._execute()
+    mod.shop.rerollsThisRound+=1 # fixture rope only decrements gold; production native also increments count
+    test._check(game.gold==gold-1 and mod.settle>0 and service.journal.back().complete,"actual reroll completed before settle")
+    var click=InputEventMouseButton.new()
+    click.button_index=BUTTON_LEFT
+    click.position=Vector2(1800,1000)
+    click.pressed=true
+    mod._input(click)
+    test._check(not mod.auto_play and service.paused_at!="" and service.journal.back().after!="" and mod._identity()==owned,"click during settle checkpoints actual after, no bag or trade replay")
+    yield(wait_offer(test,mod),"completed")
+    test._check(game.gold==gold-1 and mod.counter==count+2 and mod._identity()==owned,"settle resume replays context only; no second actual reroll")
+    # No player action: animation blocks snapshot while a new request is pending.
+    mod._execute()
+    mod.shop.rerollsThisRound+=1
+    mod.settle=0
+    mod.set_process(false)
+    mod._request()
+    var folder=service.session
+    var pending=mod.ticket
+    var transient=mod._roots()[0]
+    transient.moving=true
+    service.tick(mod,OS.get_ticks_msec()+25)
+    test._check(service.waiting and not service.sent and service.session==folder and mod.ticket==pending,"capture_pending before send retains unsent exact ticket")
+    mod.blocker.blocked=true
+    mod._process(0)
+    test._check(service.waiting and service.session==folder and mod.ticket==pending,"automatic animation keeps same pending worker/ticket")
+    mod.blocker.blocked=false
+    transient.moving=false
+    service.tick(mod,OS.get_ticks_msec()+50)
+    var reply_path=folder.plus_file("response.json")
+    for i in range(120):
+        yield(test.create_timer(0.02),"timeout")
+        if File.new().file_exists(reply_path):
+            break
+    test._check(service.sent and File.new().file_exists(reply_path),"actual same ticket worker response arrived")
+    transient.moving=true
+    service.tick(mod,OS.get_ticks_msec()+100)
+    test._check(service.waiting and service.sent and File.new().file_exists(reply_path) and service.session==folder and mod.ticket==pending and mod.choices.empty(),"capture_pending after verified response keeps file, ticket and worker; no action")
+    transient.moving=false
+    game.startCombatButton.enabled=false
+    service.tick(mod,OS.get_ticks_msec()+125)
+    mod.set_process(true)
+    for i in range(120):
+        yield(test.create_timer(0.02),"timeout")
+        if not mod.auto_play or not mod.choices.empty():
+            break
+    test._check(mod.auto_play and not mod.choices.empty() and service.session==folder and game.gold==gold-2,"same material changed permission resumes actual current worker")
+    # Actual previous response offered but not executed: permission-only
+    # change retires only that precise ticket and preserves the process.
+    game.startCombatButton.enabled=true
+    mod._stale()
+    for i in range(120):
+        yield(test.create_timer(0.02),"timeout")
+        if not mod.auto_play or not mod.choices.empty():
+            break
+    test._check(mod.auto_play and not mod.choices.empty() and service.session==folder and game.gold==gold-2 and mod._identity()==owned,"unexecuted ticket relinquished; no cold entry or duplicate transaction")
+    # Actual material difference never automatically consumes the old proposal.
+    game.gold+=1
+    mod._stale()
+    test._check(not mod.auto_play and service.session.empty() and mod.choices.empty(),"material drift stops instead of silent re-entry")
+    yield(wait_offer(test,mod),"completed")
+    test._check(mod.auto_play and game.gold==gold-1 and mod._identity()==owned,"explicit user same-round resample does not clear the actual board")
+    # Actual completed AI readbacks vs unexecuted previews are distinct.
+    var cp=service.checkpoint
+    mod._close(true)
+    test._check(cp.serial>=2 and not cp.events.empty() and cp.state.gold==game.gold,"explicit pause saved actual stable checkpoint, not a policy action")
+    var current=mod._snapshot()
+    var offer=mod.shop.slots[int(current.shop[0].slot)]
+    var paused_raw=JSON.print(current)
+    var paused_serial=cp.serial
+    test._check(service.paused_at!="" and not service.journal.empty(),"eligible exact no-change replay before manual ABA")
+    offer.onReserveButtonPressed()
+    cp.next_capture=0
+    service.observe(mod)
+    offer.onReserveButtonPressed()
+    cp.next_capture=0
+    service.observe(mod)
+    test._check(cp.serial==paused_serial+2 and cp.unknown_prefix and JSON.print(mod._snapshot())==paused_raw and service.journal.empty() and service.paused_at=="" and service.known_shop(mod),"manual ABA observed twice invalidates replay though final raw and UID exactly equal")
+    count=mod.counter
+    yield(wait_offer(test,mod),"completed")
+    test._check(mod.counter==count+1 and mod._identity()==owned and cp.serial==paused_serial+2,"ABA resumes actual state once, not stale historical replay")
+    mod._close(true)
+    test._check(service.paused_at!="","new uninterrupted suffix checkpoint eligible")
+    mod.blocker.blocked=true
+    cp.next_capture=0
+    service.observe(mod)
+    mod.blocker.blocked=false
+    cp.next_capture=0
+    service.observe(mod)
+    test._check(service.paused_at=="" and service.journal.empty() and cp.unknown_prefix and cp.state.gold==game.gold,"unresolved paused gap latches invalidation while preserving checkpoint")
+    count=mod.counter
+    yield(wait_offer(test,mod),"completed")
+    test._check(mod.counter==count+1,"gap explicit resume skips duplicate entry")
+    mod._close(true)
+    offer.onReserveButtonPressed()
+    cp.save(mod,mod._snapshot(),"manual")
+    test._check(cp.events.back().source=="manual_observed" and cp.events.back().action.type=="freeze","manual actual freeze observed, no fake policy history")
+    var before_cash=game.gold
+    test._check(mod.steps.button(game,mod.shop,{"type":"reroll"},mod.util),"manual actual reroll native button")
+    mod.shop.rerollsThisRound+=1
+    cp.save(mod,mod._snapshot(),"manual")
+    test._check(cp.events.back().source=="manual_observed" and cp.events.back().action.type=="reroll" and cp.state.gold==before_cash-1,"manual exact observed reroll cost and sequence")
+    offer.onReserveButtonPressed()
+    game.gold+=1
+    cp.save(mod,mod._snapshot(),"manual")
+    test._check(cp.events.back().source=="unknown" and cp.unknown_prefix and cp.state.gold==game.gold,"multiple changes preserve real state but do not invent ordered history")
+    # New genuine round must not retain merchant-entry ownership.
+    game.state=game.State.Combat
+    service.observe(mod)
+    test._check(service.merchant_epoch.empty() and service.journal.empty() and cp.state.empty() and cp.events.empty(),"actual combat boundary retires merchant epoch")
+    game.curRound=round_no
+    game.state=game.State.Shop
+    game.gold=gold
+    mod.shop.rerollsThisRound=r

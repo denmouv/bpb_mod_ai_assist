@@ -1,4 +1,4 @@
-"""构建 AI 辅助 1.5.1。复现发行包仅需公开源码和相同版本已核验的 ZIP。"""
+"""构建 AI 辅助 1.5.2。复现发行包仅需公开源码和相同版本已核验的 ZIP。"""
 
 import argparse
 import hashlib
@@ -9,8 +9,8 @@ import re
 from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "1.5.1"
-COMPONENT_VERSION = "1.5.0"
+VERSION = "1.5.2"
+COMPONENT_VERSION = "1.5.2"
 ID = "ai_assist"
 BASE = f"{ID}-{VERSION}"
 LIMIT = 16 << 20
@@ -36,6 +36,9 @@ MEMBERS = [
         "cycle",
         "arrange",
         "launcher",
+        "worker_lifetime",
+        "merchant_checkpoint",
+        "merchant_event_adapter",
         "weight_store",
         "weight_download",
         "weight_panel",
@@ -58,6 +61,7 @@ PUBLIC = [
     "arrange_probe.gd",
     "probe.gd",
     "carry_probe.gd",
+    "finish_probe.gd",
     "skin_probe.gd",
     "weight_mock.gd",
     "weight_probe.gd",

@@ -284,6 +284,17 @@ func score_line(decision):
 
 
 func review(host,actions,decision):
+    if host.cycle.review_clear(host,actions,decision):
+        return
+    if decision.get("phase")=="hold":
+        var reasons={"finish_clear_changed":"开战收纳前实物状态已变化，停止自动。",
+            "shop_no_progress":"商店操作未改变状态，停止重复请求。",
+            "shop_unverified_action":"上一步操作回执不符，已停止自动，不重试交易。"}
+        if typeof(actions)!=TYPE_ARRAY or not actions.empty() or not reasons.has(decision.get("stop_reason")):
+            host._fail("模型停止回执无效，已停止自动。")
+        else:
+            host._fail(reasons[decision.stop_reason])
+        return
     var state = host.current
     var visible = visible_choices(state, actions)
     if visible == null or visible.empty():
@@ -324,6 +335,8 @@ func review(host,actions,decision):
         host.run.hint_tooltip = "准备镶嵌宝石"
     if phase == "recipe":
         host.run.hint_tooltip = "准备锁定合成材料" if choice.locked else "准备解锁合成材料"
+    if phase=="shop":
+        host.run.hint_tooltip=host.cycle.shop_diagnostic(decision)
     if phase == "combat" and decision.get("recipe_unresolved",false):
         host.run.hint_tooltip += " · 合成冲突未解决，保留原配方"
         push_warning("AI 辅助：未找到可核验的改锁路径，保留原配方。")

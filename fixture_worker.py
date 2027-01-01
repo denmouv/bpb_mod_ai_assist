@@ -17,7 +17,7 @@ if path := os.environ.get("BPB_ASSIST_G432"):
     ):
         raise ValueError("G432 截图夹具摘要不符")
 ENGINE = b"p3 fixture"
-MANIFEST = b'{"version":"1.5.0","fake":true}'
+MANIFEST = b'{"version":"1.5.2","fake":true}'
 PAYLOAD = b"mock-package" * 128000
 
 
@@ -64,6 +64,7 @@ class Worker:
                 for folder, identity in list(self.sessions.items()):
                     if (folder / "stop").exists():
                         del self.sessions[folder]
+                        (folder / "fixture-exited").write_text("fixture child exited",encoding="ascii")
                         self.counts.append("stopped")
                     elif (folder / "request.json").exists():
                         self.decide(folder, identity)
@@ -167,11 +168,20 @@ class Worker:
         assert payload["schema"] == "bpb.decision.v1"
         assert payload["layout_schema"] == "bpb.arrange.v1"
         assert payload["mode"] == "assist"
+        context = payload.get("context", "")
+        assert context in ("", "merchant_resume.v1", "merchant_refresh.v1")
+        if context == "merchant_refresh.v1":
+            assert payload.get("previous_id") == identity.get("_last_ticket")
+        else:
+            assert "previous_id" not in payload
+        if context:
+            self.counts.append(context)
+        identity["_last_ticket"] = payload["request_id"]
         state = payload["state"]
         assert isinstance(state["bindings"], list) and isinstance(state["special_bindings"], list)
         assert all("neighbors" in row and "recipe_products" in row for row in state["board"])
         result = dict(
-            identity,
+            {k:v for k,v in identity.items() if not k.startswith("_")},
             schema="bpb.action.v1",
             request_id=payload["request_id"],
             advice="模拟决策",

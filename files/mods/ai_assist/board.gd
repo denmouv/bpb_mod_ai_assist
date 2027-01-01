@@ -213,7 +213,8 @@ func _identity():
 
 
 func _unchanged():
-    return signature != "" and signature == JSON.print(_snapshot()) and objects == _identity()
+    var state=_snapshot()
+    return not state.empty() and not capture_pending and signature!="" and signature==JSON.print(state) and objects==_identity()
 
 
 func _node(action):
